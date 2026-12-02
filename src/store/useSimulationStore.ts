@@ -24,6 +24,12 @@ import { SimulationSnapshot } from '../types/history';
 import { requestExportPassword } from '../utils/exportPasswordPrompt';
 import type { ExportPasswordPromptRequest } from '../utils/exportPasswordPrompt';
 import { dynamicImportWithRetry } from '../utils/dynamicImportWithRetry';
+import {
+  getPdfTheme,
+  getStoredPdfThemeId,
+  PdfThemeId,
+  storePdfThemeId
+} from '../utils/pdfThemes';
 
 export type AppView = 'dashboard' | 'inputs' | 'estate' | 'expat';
 export type DashboardTab = 'dashboard' | 'ledger' | 'cashflows' | 'readiness' | 'stresstest' | 'whatif';
@@ -123,6 +129,8 @@ export interface PdfPreviewData {
   isPasswordProtected?: boolean;
   /** Strictly ephemeral in-memory password so PDF.js can render the preview; cleared on closePdfPreview. */
   sessionPassword?: string;
+  /** Visual branding theme used to render this PDF report */
+  themeId: PdfThemeId;
 }
 
 export interface SimulationState {
@@ -157,6 +165,7 @@ export interface SimulationState {
   theme: 'light' | 'dark';
   activeChartTab: 'networth' | 'cashflow' | 'taxbracket';
   isExportingPdf: boolean;
+  pdfThemeId: PdfThemeId;
   pdfPreview: PdfPreviewData | null;
   excelExportOverlay: ExcelExportOverlayState | null;
   exportPasswordPrompt: ExportPasswordPromptRequest | null;
@@ -238,7 +247,8 @@ export interface SimulationState {
   setSectionCollapse: (sectionId: string, collapsed: boolean) => void;
   toggleCollapseAll: () => void;
   exportPdf: () => Promise<void>;
-  regeneratePdfWithPassword: (password: string | null) => Promise<void>;
+  regeneratePdfWithPassword: (password: string | null, themeIdOverride?: PdfThemeId) => Promise<void>;
+  setPdfThemeId: (themeId: PdfThemeId) => void;
   closePdfPreview: () => void;
   setExportPasswordPrompt: (prompt: ExportPasswordPromptRequest | null) => void;
   startExcelExportOverlay: (title: string, subtitle?: string) => void;
@@ -613,6 +623,7 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
   theme: getInitialTheme(),
   activeChartTab: 'networth',
   isExportingPdf: false,
+  pdfThemeId: getStoredPdfThemeId(),
   pdfPreview: null,
   excelExportOverlay: null,
   exportPasswordPrompt: null,
@@ -1182,6 +1193,11 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
 
   setExportPasswordPrompt: (prompt) => set({ exportPasswordPrompt: prompt }),
 
+  setPdfThemeId: (themeId) => {
+    storePdfThemeId(themeId);
+    set({ pdfThemeId: themeId });
+  },
+
   closePdfPreview: () => {
     const current = get().pdfPreview;
     if (current?.blobUrl && typeof URL !== 'undefined') {
@@ -1193,17 +1209,24 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
   },
 
   exportPdf: async () => {
+    const currentThemeId = get().pdfThemeId;
     const promptResult = await requestExportPassword({
       format: 'pdf',
-      documentTitle: 'Executive Canadian Retirement Report (.pdf)'
+      documentTitle: 'Executive Canadian Retirement Report (.pdf)',
+      showThemeSelector: true,
+      initialThemeId: currentThemeId
     });
     if (!promptResult.confirmed) {
       return;
     }
-    await get().regeneratePdfWithPassword(promptResult.password);
+    const chosenThemeId = promptResult.themeId ?? currentThemeId;
+    if (chosenThemeId !== currentThemeId) {
+      get().setPdfThemeId(chosenThemeId);
+    }
+    await get().regeneratePdfWithPassword(promptResult.password, chosenThemeId);
   },
 
-  regeneratePdfWithPassword: async (password: string | null) => {
+  regeneratePdfWithPassword: async (password: string | null, themeIdOverride?: PdfThemeId) => {
     const {
       inputs,
       summary,
@@ -1215,8 +1238,11 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
       customStressAge,
       stressSimulation,
       history,
+      pdfThemeId,
       pdfPreview: previousPreview
     } = get();
+    const resolvedThemeId = themeIdOverride ?? pdfThemeId;
+    const themeLabel = getPdfTheme(resolvedThemeId).name;
     const toastId = Date.now();
     const isProtected = Boolean(password && password.length > 0);
     try {
@@ -1229,8 +1255,8 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
             ? 'Encrypting Executive PDF Plan...'
             : 'Generating Executive PDF Plan...',
           message: isProtected
-            ? 'Applying PDF password encryption and compiling your retirement report.'
-            : 'Loading PDF engine and building your retirement report.'
+            ? `Applying ${themeLabel} branding and PDF password encryption...`
+            : `Rendering ${themeLabel} executive retirement report...`
         }
       });
       const [{ createRetirementPdfPreview }, { loadCroppedAppIconDataUrl }] = await Promise.all([
@@ -1260,7 +1286,8 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
           : undefined,
         savedScenarios: history,
         brandIconDataUrl: brandIconDataUrl ?? undefined,
-        password: password || undefined
+        password: password || undefined,
+        themeId: resolvedThemeId
       });
 
       // Cleanly revoke any prior preview Blob URL before storing the new one
@@ -1271,6 +1298,7 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
       }
 
       set({
+        pdfThemeId: resolvedThemeId,
         pdfPreview: {
           blob: preview.blob,
           blobUrl: preview.blobUrl,
@@ -1282,7 +1310,8 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
           retirementAge: preview.retirementAge,
           province: preview.province,
           isPasswordProtected: preview.isPasswordProtected,
-          sessionPassword: password || undefined
+          sessionPassword: password || undefined,
+          themeId: preview.themeId
         },
         toastNotification: {
           id: toastId,
@@ -1291,8 +1320,8 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
             ? 'Password-Protected PDF Ready'
             : 'PDF Report Ready to Preview',
           message: preview.isPasswordProtected
-            ? `${preview.pageCount}-page encrypted dossier ready. Opening the downloaded file will require your password.`
-            : `${preview.pageCount}-page retirement dossier generated. Review and download below.`
+            ? `${preview.pageCount}-page ${themeLabel} encrypted dossier ready. Opening the downloaded file will require your password.`
+            : `${preview.pageCount}-page ${themeLabel} dossier generated. Review and download below.`
         }
       });
       if (typeof window !== 'undefined') {

@@ -20,10 +20,13 @@ import {
   RotateCcw,
   AlertCircle,
   Lock,
-  Unlock
+  Unlock,
+  Palette,
+  ChevronDown
 } from 'lucide-react';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { requestExportPassword } from '../utils/exportPasswordPrompt';
+import { getPdfTheme, PDF_THEMES, PdfThemeId } from '../utils/pdfThemes';
 import { AppIcon } from './AppIcon';
 
 // Configure PDF.js worker using Vite's same-origin bundled worker URL
@@ -182,12 +185,15 @@ export const PdfPreviewModal: React.FC = () => {
   const pdfPreview = useSimulationStore((state) => state.pdfPreview);
   const closePdfPreview = useSimulationStore((state) => state.closePdfPreview);
   const regeneratePdfWithPassword = useSimulationStore((state) => state.regeneratePdfWithPassword);
+  const setPdfThemeId = useSimulationStore((state) => state.setPdfThemeId);
   const isExportingPdf = useSimulationStore((state) => state.isExportingPdf);
   const showToast = useSimulationStore((state) => state.showToast);
 
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [hasDownloaded, setHasDownloaded] = useState<boolean>(false);
   const [isPrinting, setIsPrinting] = useState<boolean>(false);
+  const [isThemeMenuOpen, setIsThemeMenuOpen] = useState<boolean>(false);
+  const themeMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState<number>(0);
@@ -385,7 +391,28 @@ export const PdfPreviewModal: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [pdfPreview, closePdfPreview, currentPage, scrollToPage]);
 
+  // Close theme dropdown on outside click
+  useEffect(() => {
+    if (!isThemeMenuOpen) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
+        setIsThemeMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [isThemeMenuOpen]);
+
   if (!pdfPreview) return null;
+
+  const activeTheme = getPdfTheme(pdfPreview.themeId);
+
+  const handleSelectTheme = async (themeId: PdfThemeId) => {
+    setIsThemeMenuOpen(false);
+    if (themeId === pdfPreview.themeId || isExportingPdf) return;
+    setPdfThemeId(themeId);
+    await regeneratePdfWithPassword(pdfPreview.sessionPassword ?? null, themeId);
+  };
 
   const handleZoomIn = () => {
     setIsFitWidth(false);
@@ -607,8 +634,73 @@ export const PdfPreviewModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Right: Actions (Password, Print, Fullscreen, Download, Close) */}
+          {/* Right: Actions (Theme, Password, Print, Fullscreen, Download, Close) */}
           <div className="flex items-center gap-2 shrink-0">
+            {/* Live Visual Theme Switcher */}
+            <div ref={themeMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsThemeMenuOpen((prev) => !prev)}
+                disabled={isExportingPdf}
+                aria-expanded={isThemeMenuOpen}
+                aria-haspopup="listbox"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition cursor-pointer shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed"
+                title="Switch PDF visual branding theme"
+              >
+                <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${activeTheme.previewDotClass}`} />
+                <Palette className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 hidden sm:inline" />
+                <span className="max-w-[110px] truncate">{activeTheme.name}</span>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              </button>
+
+              {isThemeMenuOpen && (
+                <div
+                  role="listbox"
+                  aria-label="Select PDF report visual theme"
+                  className="absolute right-0 mt-1.5 w-64 p-1.5 rounded-2xl bg-white dark:bg-[#151922] border border-slate-200 dark:border-slate-700/90 shadow-2xl z-30 flex flex-col gap-1 animate-in fade-in zoom-in-95 duration-100"
+                >
+                  <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    Report Branding Theme
+                  </div>
+                  {PDF_THEMES.map((theme) => {
+                    const isSelected = theme.id === pdfPreview.themeId;
+                    return (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => handleSelectTheme(theme.id)}
+                        className={`w-full px-2.5 py-2 rounded-xl text-left transition cursor-pointer flex items-center gap-2.5 ${
+                          isSelected
+                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200'
+                            : 'hover:bg-slate-100 dark:hover:bg-slate-800/80 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        {/* Mini Swatch Bar */}
+                        <div className="w-8 h-6 rounded-md overflow-hidden border border-slate-200 dark:border-slate-700 shrink-0 flex flex-col">
+                          <div className={`h-3.5 ${theme.previewBannerClass}`} />
+                          <div className={`h-0.5 ${theme.previewAccentClass}`} />
+                          <div className={`flex-1 ${theme.previewSurfaceClass}`} />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-xs font-bold leading-tight truncate">
+                            {theme.name}
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                            {theme.tagline}
+                          </div>
+                        </div>
+                        {isSelected && (
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={async () => {
@@ -616,10 +708,11 @@ export const PdfPreviewModal: React.FC = () => {
                   format: 'pdf',
                   documentTitle: 'Update PDF Password Protection',
                   confirmLabel: 'Apply Password to PDF',
-                  initialProtect: !pdfPreview.isPasswordProtected
+                  initialProtect: !pdfPreview.isPasswordProtected,
+                  showThemeSelector: false
                 });
                 if (res.confirmed) {
-                  await regeneratePdfWithPassword(res.password);
+                  await regeneratePdfWithPassword(res.password, pdfPreview.themeId);
                 }
               }}
               disabled={isExportingPdf}

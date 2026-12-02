@@ -1,4 +1,5 @@
 import { useSimulationStore } from '../store/useSimulationStore';
+import type { PdfThemeId } from './pdfThemes';
 
 export type ExportDocumentFormat = 'pdf' | 'excel';
 
@@ -7,11 +8,14 @@ export interface ExportPasswordPromptRequest {
   documentTitle: string;
   confirmLabel?: string;
   initialProtect?: boolean;
+  /** Shows visual PDF report theme selector when format === 'pdf' (defaults to true for PDF) */
+  showThemeSelector?: boolean;
+  initialThemeId?: PdfThemeId;
 }
 
 export type ExportPasswordPromptResult =
   | { confirmed: false }
-  | { confirmed: true; password: string | null };
+  | { confirmed: true; password: string | null; themeId?: PdfThemeId };
 
 let pendingResolver: ((result: ExportPasswordPromptResult) => void) | null = null;
 

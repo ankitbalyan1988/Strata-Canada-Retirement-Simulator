@@ -19,6 +19,12 @@ import {
   calculateAdditionalPropertySummary,
   getActiveAdditionalProperties
 } from './mortgage';
+import {
+  DEFAULT_PDF_THEME_ID,
+  getPdfTheme,
+  PdfThemeId,
+  PdfThemePalette
+} from './pdfThemes';
 
 /**
  * AI narrative structure containing bespoke markdown advisory text for each section.
@@ -53,28 +59,14 @@ export interface PdfExportOptions {
   brandIconDataUrl?: string;
   /** Optional open-password applied via native PDF encryption */
   password?: string;
+  /** Optional visual branding theme for the generated PDF report */
+  themeId?: PdfThemeId;
 }
 
 /**
- * Brand color palette matching the Strata UI
+ * Active PDF branding color palette (dynamically set per document from pdfThemes.ts)
  */
-const BRAND = {
-  darkSlate: [15, 23, 42] as [number, number, number],   // #0F172A
-  slate800: [30, 41, 59] as [number, number, number],    // #1E293B
-  slate700: [51, 65, 85] as [number, number, number],    // #334155
-  slate600: [71, 85, 105] as [number, number, number],   // #475569
-  slate500: [100, 116, 139] as [number, number, number], // #64748B
-  slate400: [148, 163, 184] as [number, number, number], // #94A3B8
-  slate300: [203, 213, 225] as [number, number, number], // #CBD5E1
-  slate200: [226, 232, 240] as [number, number, number], // #E2E8F0
-  slate100: [241, 245, 249] as [number, number, number], // #F1F5F9
-  slate50: [248, 250, 252] as [number, number, number],  // #F8FAFC
-  mapleRed: [225, 29, 72] as [number, number, number],   // #E11D48
-  emerald: [16, 185, 129] as [number, number, number],   // #10B981
-  indigo: [79, 70, 229] as [number, number, number],     // #4F46E5
-  amber: [217, 119, 6] as [number, number, number],      // #D97706
-  white: [255, 255, 255] as [number, number, number]
-};
+let BRAND: PdfThemePalette = getPdfTheme(DEFAULT_PDF_THEME_ID).palette;
 
 /**
  * Formats numeric values to Canadian dollar currency representation.
@@ -148,7 +140,7 @@ export function printMarkdownToPdf(
 
     if (isBullet) {
       doc.setFont('helvetica', 'bold');
-      doc.setTextColor(BRAND.mapleRed[0], BRAND.mapleRed[1], BRAND.mapleRed[2]);
+      doc.setTextColor(BRAND.bannerAccent[0], BRAND.bannerAccent[1], BRAND.bannerAccent[2]);
       doc.text('•', startX + 2, cursorY);
       doc.setTextColor(textColor[0], textColor[1], textColor[2]);
     }
@@ -236,12 +228,12 @@ function drawPageHeader(
   pageWidth: number,
   clientName?: string
 ) {
-  // Dark slate bar
-  doc.setFillColor(BRAND.darkSlate[0], BRAND.darkSlate[1], BRAND.darkSlate[2]);
+  // Themed banner header bar
+  doc.setFillColor(BRAND.bannerBg[0], BRAND.bannerBg[1], BRAND.bannerBg[2]);
   doc.rect(0, 0, pageWidth, 40, 'F');
 
-  // Red accent line
-  doc.setFillColor(BRAND.mapleRed[0], BRAND.mapleRed[1], BRAND.mapleRed[2]);
+  // Themed accent line
+  doc.setFillColor(BRAND.bannerAccent[0], BRAND.bannerAccent[1], BRAND.bannerAccent[2]);
   doc.rect(0, 40, pageWidth, 2.5, 'F');
 
   // Brand App Icon (when preloaded)
@@ -258,23 +250,23 @@ function drawPageHeader(
   // Brand Name
   doc.setFontSize(11);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(BRAND.white[0], BRAND.white[1], BRAND.white[2]);
+  doc.setTextColor(BRAND.bannerTitle[0], BRAND.bannerTitle[1], BRAND.bannerTitle[2]);
   doc.text('Strata', brandStartX, 24);
 
   const brandWidth = doc.getTextWidth('Strata');
 
   // Separator & Page Title
-  doc.setTextColor(BRAND.slate500[0], BRAND.slate500[1], BRAND.slate500[2]);
+  doc.setTextColor(BRAND.bannerDivider[0], BRAND.bannerDivider[1], BRAND.bannerDivider[2]);
   doc.text(' | ', brandStartX + brandWidth, 24);
 
-  doc.setTextColor(BRAND.slate200[0], BRAND.slate200[1], BRAND.slate200[2]);
+  doc.setTextColor(BRAND.bannerSubtitle[0], BRAND.bannerSubtitle[1], BRAND.bannerSubtitle[2]);
   doc.setFont('helvetica', 'normal');
   doc.text(pageTitle, brandStartX + brandWidth + 12, 24);
 
   // Section Tag & Client Name on Top Right
   doc.setFontSize(7.5);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(BRAND.slate400[0], BRAND.slate400[1], BRAND.slate400[2]);
+  doc.setTextColor(BRAND.bannerMeta[0], BRAND.bannerMeta[1], BRAND.bannerMeta[2]);
   const rightTag = clientName ? `${clientName.toUpperCase()} • ${sectionTag.toUpperCase()}` : sectionTag.toUpperCase();
   doc.text(rightTag, pageWidth - 40, 24, { align: 'right' });
 }
@@ -296,8 +288,8 @@ function renderNarrativeCard(
   doc.setLineWidth(0.75);
   doc.roundedRect(x, y, width, minHeight, 4, 4, 'FD');
 
-  // Left Maple Red Accent Pill
-  doc.setFillColor(BRAND.mapleRed[0], BRAND.mapleRed[1], BRAND.mapleRed[2]);
+  // Left Themed Accent Pill
+  doc.setFillColor(BRAND.bannerAccent[0], BRAND.bannerAccent[1], BRAND.bannerAccent[2]);
   doc.roundedRect(x, y, 3.5, minHeight, 1.5, 1.5, 'F');
 
   // Title
@@ -491,7 +483,7 @@ function drawNetWorthTrajectoryGraph(
 
   // Draw Area polygon under trajectory line
   if (points.length > 1) {
-    doc.setFillColor(254, 242, 242); // very soft red/rose tint
+    doc.setFillColor(BRAND.accentTint[0], BRAND.accentTint[1], BRAND.accentTint[2]);
     const polyPoints: { x: number; y: number }[] = [
       { x: points[0].x, y: plotY + plotH },
       ...points.map(p => ({ x: p.x, y: p.y })),
@@ -501,7 +493,7 @@ function drawNetWorthTrajectoryGraph(
     // Convert polygon to path operations
     const lines = polyPoints.slice(1).map(p => [p.x - polyPoints[0].x, p.y - polyPoints[0].y]);
     // Use native line drawing for clean vector line
-    doc.setDrawColor(BRAND.mapleRed[0], BRAND.mapleRed[1], BRAND.mapleRed[2]);
+    doc.setDrawColor(BRAND.bannerAccent[0], BRAND.bannerAccent[1], BRAND.bannerAccent[2]);
     doc.setLineWidth(1.75);
 
     for (let i = 0; i < points.length - 1; i++) {
@@ -512,7 +504,7 @@ function drawNetWorthTrajectoryGraph(
   // Vertical guideline for Retirement Age
   const retPt = points.find((p) => p.age === retirementAge);
   if (retPt) {
-    doc.setDrawColor(BRAND.mapleRed[0], BRAND.mapleRed[1], BRAND.mapleRed[2]);
+    doc.setDrawColor(BRAND.bannerAccent[0], BRAND.bannerAccent[1], BRAND.bannerAccent[2]);
     doc.setLineWidth(0.75);
     // dashed indicator
     let curY = plotY;
@@ -521,12 +513,12 @@ function drawNetWorthTrajectoryGraph(
       curY += 5;
     }
 
-    doc.setFillColor(BRAND.mapleRed[0], BRAND.mapleRed[1], BRAND.mapleRed[2]);
+    doc.setFillColor(BRAND.bannerAccent[0], BRAND.bannerAccent[1], BRAND.bannerAccent[2]);
     doc.circle(retPt.x, retPt.y, 2.5, 'F');
 
     doc.setFontSize(6.5);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(BRAND.mapleRed[0], BRAND.mapleRed[1], BRAND.mapleRed[2]);
+    doc.setTextColor(BRAND.bannerAccent[0], BRAND.bannerAccent[1], BRAND.bannerAccent[2]);
     doc.text(`Retire Age ${retirementAge}`, retPt.x, plotY + 8, { align: 'center' });
   }
 
@@ -1840,12 +1832,16 @@ export function buildRetirementPdfDocument(
       'stressTest' in narrativeOrOptions ||
       'savedScenarios' in narrativeOrOptions ||
       'brandIconDataUrl' in narrativeOrOptions ||
-      'password' in narrativeOrOptions
+      'password' in narrativeOrOptions ||
+      'themeId' in narrativeOrOptions
     )
   );
   const options: PdfExportOptions = isOptionsObj
     ? (narrativeOrOptions as PdfExportOptions)
     : { aiNarrative: (narrativeOrOptions as AiPlanNarrative | undefined) };
+
+  // Apply selected visual branding theme across all pages, charts, callouts & tables
+  BRAND = getPdfTheme(options.themeId).palette;
 
   const encryptionPassword = options.password?.trim() ? options.password : undefined;
 
@@ -1897,12 +1893,12 @@ export function buildRetirementPdfDocument(
   // PAGE 1: TITLE PAGE & EXECUTIVE SUMMARY
   // =========================================================================
   {
-    // Dark slate top banner
-    doc.setFillColor(BRAND.darkSlate[0], BRAND.darkSlate[1], BRAND.darkSlate[2]);
+    // Themed top cover banner
+    doc.setFillColor(BRAND.bannerBg[0], BRAND.bannerBg[1], BRAND.bannerBg[2]);
     doc.rect(0, 0, pageWidth, 74, 'F');
 
-    // Red accent bar
-    doc.setFillColor(BRAND.mapleRed[0], BRAND.mapleRed[1], BRAND.mapleRed[2]);
+    // Themed accent bar
+    doc.setFillColor(BRAND.bannerAccent[0], BRAND.bannerAccent[1], BRAND.bannerAccent[2]);
     doc.rect(0, 74, pageWidth, 3, 'F');
 
     // Brand App Icon Top Left (when preloaded)
@@ -1919,31 +1915,31 @@ export function buildRetirementPdfDocument(
     // Brand Title Top Left
     doc.setFontSize(22);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(BRAND.white[0], BRAND.white[1], BRAND.white[2]);
+    doc.setTextColor(BRAND.bannerTitle[0], BRAND.bannerTitle[1], BRAND.bannerTitle[2]);
     doc.text('Strata', coverBrandX, 36);
 
     // Pill badge: Canada
     const badgeX = coverBrandX + doc.getTextWidth('Strata') + 10;
-    doc.setFillColor(BRAND.emerald[0], BRAND.emerald[1], BRAND.emerald[2]);
+    doc.setFillColor(BRAND.badgeBg[0], BRAND.badgeBg[1], BRAND.badgeBg[2]);
     doc.roundedRect(badgeX, 23, 40, 15, 3, 3, 'F');
     doc.setFontSize(7.5);
-    doc.setTextColor(BRAND.white[0], BRAND.white[1], BRAND.white[2]);
+    doc.setTextColor(BRAND.badgeText[0], BRAND.badgeText[1], BRAND.badgeText[2]);
     doc.text('CANADA', badgeX + 20, 33.5, { align: 'center' });
 
     // Subtitle
     doc.setFontSize(8.5);
     doc.setFont('helvetica', 'normal');
-    doc.setTextColor(BRAND.slate300[0], BRAND.slate300[1], BRAND.slate300[2]);
+    doc.setTextColor(BRAND.bannerSubtitle[0], BRAND.bannerSubtitle[1], BRAND.bannerSubtitle[2]);
     doc.text('Comprehensive Wealth Dossier • Actuarial Retirement Plan', coverBrandX, 54);
 
     // Header Right Meta
     doc.setFontSize(7.5);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(BRAND.slate400[0], BRAND.slate400[1], BRAND.slate400[2]);
+    doc.setTextColor(BRAND.bannerMeta[0], BRAND.bannerMeta[1], BRAND.bannerMeta[2]);
     doc.text('CONFIDENTIAL WEALTH DOSSIER', pageWidth - 40, 34, { align: 'right' });
 
     doc.setFont('helvetica', 'normal');
-    doc.setTextColor(BRAND.slate200[0], BRAND.slate200[1], BRAND.slate200[2]);
+    doc.setTextColor(BRAND.bannerSubtitle[0], BRAND.bannerSubtitle[1], BRAND.bannerSubtitle[2]);
     doc.text(`Generated on ${currentDateString}`, pageWidth - 40, 50, { align: 'right' });
 
     // Hero Header Title
@@ -3333,6 +3329,7 @@ export interface GeneratedPdfPreview {
   retirementAge: number;
   province: string;
   isPasswordProtected: boolean;
+  themeId: PdfThemeId;
 }
 
 function resolvePdfClientName(
@@ -3374,6 +3371,10 @@ export function createRetirementPdfPreview(
       typeof narrativeOrOptions.password === 'string' &&
       narrativeOrOptions.password.trim().length > 0
   );
+  const resolvedThemeId =
+    narrativeOrOptions && 'themeId' in narrativeOrOptions && narrativeOrOptions.themeId
+      ? narrativeOrOptions.themeId
+      : DEFAULT_PDF_THEME_ID;
 
   return {
     blob,
@@ -3385,7 +3386,8 @@ export function createRetirementPdfPreview(
     clientName,
     retirementAge: inputs.retirementAge,
     province: inputs.province,
-    isPasswordProtected
+    isPasswordProtected,
+    themeId: resolvedThemeId
   };
 }
 

@@ -5,30 +5,24 @@ import {
   Layers,
   Compass,
   Search,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
-  ChevronsUpDown,
   Landmark,
-  ShieldCheck,
   Receipt,
   Calculator,
   Cpu,
   Database,
   FileSpreadsheet,
-  FileText,
   TrendingUp,
-  ArrowRight,
-  Flame,
-  Home,
-  Coins,
-  Globe,
   Sliders,
   Sparkles,
   HelpCircle,
-  ExternalLink,
   Zap,
-  Keyboard
+  Keyboard,
+  CalendarClock,
+  Lock,
+  Server,
+  Palette
 } from 'lucide-react';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { isMacPlatform } from '../utils/keyboardShortcuts';
@@ -48,6 +42,7 @@ interface GuideSection {
   badge?: string;
   icon: React.ComponentType<{ className?: string }>;
   summary: string;
+  keywords?: string;
   content: React.ReactNode;
 }
 
@@ -106,31 +101,35 @@ export const ApplicationHelpGuideModal: React.FC<ApplicationHelpGuideModalProps>
       title: 'Welcome to Strata & Planning Philosophy',
       badge: 'Core Concept',
       icon: Compass,
-      summary: 'Canadian-specific wealth modeling designed for holistic lifetime accumulation, decumulation, and estate transition.',
+      summary: 'Canadian-specific wealth modeling designed for holistic lifetime accumulation, life shocks, decumulation, and estate transition.',
+      keywords: 'overview philosophy canada cra retirement wealth simulation lifecycle collapse expand theme',
       content: (
         <div className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           <p>
-            <strong>Strata</strong> is an audit-grade Canadian wealth and retirement simulation platform. Unlike generic retirement calculators that apply simplistic flat withdrawal rates and single blended tax percentages, Strata computes an exact, year-by-year financial ledger model indexed to CRA statutory rules from your current age through life expectancy.
+            <strong>Strata</strong> is an audit-grade Canadian wealth and retirement simulation platform. Unlike generic calculators that apply simplistic flat withdrawal rates and single blended tax percentages, Strata computes an exact, year-by-year financial ledger indexed to CRA 2025/2026 statutory rules from your current age through life expectancy.
           </p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
               <span className="font-bold text-slate-900 dark:text-slate-100 block mb-1">1. Full Lifecycle Scope</span>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Models working wealth accumulation, career disruptions, debt pay-offs, home purchases, retirement decumulation, and terminal estate deemed disposition.
+                Models working wealth accumulation, discrete life events & cash flow shocks, debt pay-offs, primary & investment real estate, Monte Carlo readiness optimization, retirement decumulation, and terminal estate deemed disposition.
               </p>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
               <span className="font-bold text-slate-900 dark:text-slate-100 block mb-1">2. Canadian Tax Engine</span>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Exact federal and provincial progressive tax brackets (all 13 provinces/territories), Basic Personal Amounts (BPA), age credits, and OAS clawback recovery taxes.
+                Exact federal and provincial progressive tax brackets (all 13 provinces/territories), Basic Personal Amounts (BPA), age & pension income credits, spousal income splitting, and OAS clawback recovery taxes.
               </p>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
-              <span className="font-bold text-slate-900 dark:text-slate-100 block mb-1">3. Institutional Realism</span>
+              <span className="font-bold text-slate-900 dark:text-slate-100 block mb-1">3. Institutional Deliverables</span>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Historical stress test market crashes (2008 GFC, 2000 Dot-com, 1970s stagflation), cross-border expat departure taxes (CRA §128.1), and multi-tab Excel export.
+                Historical stress test market crashes, cross-border expat departure taxes (CRA §128.1), password-protected multi-tab Excel workbooks, and custom-branded executive PDF decks.
               </p>
             </div>
+          </div>
+          <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/50 text-[11.5px] text-emerald-900 dark:text-emerald-200">
+            <strong>Workspace Control:</strong> Every section card across all views and dashboard tabs can be individually collapsed or expanded—or toggled together using the <strong>Collapse All / Expand All</strong> button in the top header. Switch seamlessly between Light and Dark themes anytime via the bottom-right toggle or <kbd className="px-1 py-0.5 rounded bg-white/80 dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 font-mono text-[10px]">⌘J / Ctrl+J</kbd>.
           </div>
         </div>
       )
@@ -138,38 +137,39 @@ export const ApplicationHelpGuideModal: React.FC<ApplicationHelpGuideModalProps>
     {
       id: 'f_workflow',
       category: 'Workflow',
-      title: 'How to Navigate the 4 Primary Application Views',
+      title: 'Navigating the 4 Primary Views & Unified Input Stepper',
       badge: 'Step-by-Step',
       icon: Layers,
-      summary: 'Understand the navigation hierarchy across Dashboard, Inputs, Estate Planning, and Expat Emigration.',
+      summary: 'Master the navigation hierarchy across Dashboard, guided Profile & Plan Inputs, Estate Planning, and Expat Emigration.',
+      keywords: 'navigation views sidebar dashboard inputs stepper continue back autosave estate expat',
       content: (
         <div className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           <p>
-            Use the top header navigation or left sidebar to switch between the four primary planning environments:
+            Use the collapsible left sidebar, top header controls, or Command Palette (<kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">⌘K / Ctrl+K</kbd>) to move between the four core planning environments:
           </p>
           <ul className="space-y-2.5">
             <li className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 flex items-start gap-2.5">
               <span className="p-1 rounded-lg bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-400 font-bold shrink-0 text-[10px]">VIEW 1</span>
               <div>
-                <strong className="text-slate-900 dark:text-slate-100">Dashboard & Analytics:</strong> Your executive mission control. Houses the Retirement Milestone Timeline, high-level KPI scorecard, circular progress gauge, hero retirement age simulator, savings pulse pacing, and 5 sub-tabs (Main Dashboard, Simulation Ledger, Cash Flows, Plan Stress Test, What-If Lab).
+                <strong className="text-slate-900 dark:text-slate-100">Dashboard & Analytics:</strong> Your executive mission control across <strong>6 dedicated sub-tabs</strong>: Main Dashboard, Simulation Ledger, Cash Flows, Retirement Readiness Check, Plan Stress Test, and What-If Analysis.
               </div>
             </li>
             <li className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 flex items-start gap-2.5">
               <span className="p-1 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-400 font-bold shrink-0 text-[10px]">VIEW 2</span>
               <div>
-                <strong className="text-slate-900 dark:text-slate-100">Profile & Plan Inputs:</strong> Configure personal details, household marital status, spouse finances, current salaries, monthly savings targets, employer RRSP match configs, consumer/mortgage debts, and government benefit start ages (CPP/OAS).
+                <strong className="text-slate-900 dark:text-slate-100">Profile & Plan Inputs (Guided Multi-Step Flow):</strong> Configure up to 11 contextual input tabs—Primary Profile, Living Expenses, <strong>Life Events & Shocks</strong>, Primary Accounts, Debts & Loans, Real Estate / Future Home, Spouse Profile (when married), CPP & OAS Pensions, Returns & Inflation, Drawdown Strategy, and Expat Relocation. Every tab includes a unified bottom stepper bar (<strong>Back</strong>, clickable <strong>Step X of Y</strong> progress dots, and <strong>Continue to next section</strong> / <strong>View Plan Dashboard</strong>) plus continuous <strong>Auto-Save</strong> to browser local storage.
               </div>
             </li>
             <li className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 flex items-start gap-2.5">
               <span className="p-1 rounded-lg bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-400 font-bold shrink-0 text-[10px]">VIEW 3</span>
               <div>
-                <strong className="text-slate-900 dark:text-slate-100">Canadian Estate Planning & Deemed Disposition:</strong> Models testamentary succession at death under CRA Section 70(5). Computes terminal income tax liabilities, probate fees (Estate Administration Tax), spousal rollover deferrals, and net inheritance to heirs.
+                <strong className="text-slate-900 dark:text-slate-100">Canadian Estate Planning & Deemed Disposition:</strong> Models testamentary succession at death under CRA Section 70(5). Computes terminal T1 income taxes, provincial probate fees (Estate Administration Tax), CRA Section 70(6) spousal rollovers, funeral costs offset by the $2,500 CPP Death Benefit, and net inheritance to heirs.
               </div>
             </li>
             <li className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 flex items-start gap-2.5">
               <span className="p-1 rounded-lg bg-cyan-100 dark:bg-cyan-900/60 text-cyan-700 dark:text-cyan-400 font-bold shrink-0 text-[10px]">VIEW 4</span>
               <div>
-                <strong className="text-slate-900 dark:text-slate-100">Expat & Cross-Border Emigration:</strong> Simulates severing Canadian tax residency. Models CRA Section 128.1 departure tax on non-registered capital property, non-resident Part XIII withholding taxes (15%–25%), bilateral tax treaties, and purchasing power parity across 10 global destinations.
+                <strong className="text-slate-900 dark:text-slate-100">Expat & Cross-Border Emigration:</strong> Simulates severing Canadian tax residency. Models CRA Section 128.1 departure tax on non-registered capital property, non-resident Part XIII withholding taxes (15%–25%), bilateral tax treaties, and purchasing power parity across global retirement destinations.
               </div>
             </li>
           </ul>
@@ -179,44 +179,90 @@ export const ApplicationHelpGuideModal: React.FC<ApplicationHelpGuideModalProps>
     {
       id: 'f_dashboard_tabs',
       category: 'Dashboard',
-      title: 'Navigating the 5 Dedicated Dashboard Tabs',
+      title: 'Navigating the 6 Dedicated Dashboard Tabs',
       badge: 'Analytics',
       icon: TrendingUp,
-      summary: 'Explore the Main Dashboard, Annual Simulation Ledger, Cash Flow Projections, Stress Testing, and What-If Lab.',
+      summary: 'Explore Main Dashboard, Simulation Ledger, Cash Flows, Retirement Readiness Check, Plan Stress Test, and What-If Lab.',
+      keywords: 'dashboard tabs net worth over time visualizer recharts assets liabilities readiness check monte carlo optimizer ledger cash flow stress test what-if',
       content: (
         <div className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           <div className="space-y-2">
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
-              <strong className="text-slate-900 dark:text-slate-100 block mb-1">1. Main Dashboard:</strong>
+              <strong className="text-slate-900 dark:text-slate-100 block mb-1">1. Main Dashboard (⌘1 / Ctrl+1):</strong>
               <p className="text-slate-500 dark:text-slate-400">
-                Houses the new <strong>Interactive Retirement Roadmap & Milestones</strong> timeline, financial KPI cards (Net Worth Today, Annual Target, Nest Egg at Retirement, Readiness Score), circular readiness gauge, interactive retirement age slider, monthly savings pulse, and 3 dedicated visual trajectory portlets (Net Worth Trajectory, Post-Retirement Cash Flows, and Marginal Tax Brackets).
+                Houses the <strong>Interactive Retirement Roadmap & Milestones</strong> timeline, financial KPI Scorecard, benchmarked <strong>Savings Rate Indicator</strong>, interactive Hero Retirement Age Simulator, Savings Pulse pacing, and <strong>4 Dedicated Analytics & Trajectory Portlets</strong>: the interactive Recharts <strong>Net Worth Over Time Visualizer</strong> (diverging balance sheet of Total Assets vs. Mortgages & Consumer Liabilities with Balance Sheet / Breakdown view toggles and horizon filters), Net Worth Trajectory, Post-Retirement Cash Flows, and Marginal Tax Brackets.
               </p>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
-              <strong className="text-slate-900 dark:text-slate-100 block mb-1">2. Annual Simulation Ledger & Milestone Schedule:</strong>
+              <strong className="text-slate-900 dark:text-slate-100 block mb-1">2. Annual Simulation Ledger & Milestone Schedule (⌘2 / Ctrl+2):</strong>
               <p className="text-slate-500 dark:text-slate-400">
-                The master accounting schedule of the plan. Displays age-by-age earned income, account balances (RRSP, TFSA, FHSA, Non-Reg), government pensions, decumulation drawdowns, tax liabilities, and strategic milestone badges. Placed directly below the table is the <strong>RRSP/RRIF Break-Even Withdrawal Module</strong> comparing gradual drawdown vs age 72 lump-sum RRIF conversion.
+                The master year-by-year accounting schedule showing earned income, RRSP/TFSA/FHSA/Non-Reg balances, discrete life event impacts, CPP/OAS pensions, decumulation drawdowns, taxes, and milestone badges—complete with an interactive <strong>AI / Actuarial Formula Explainer</strong> for any cell or age. Directly below sits the <strong>RRSP/RRIF Break-Even Withdrawal Module</strong> comparing gradual drawdown against age-72 mandatory RRIF conversion.
               </p>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
-              <strong className="text-slate-900 dark:text-slate-100 block mb-1">3. Current and Projected Cash Flows:</strong>
+              <strong className="text-slate-900 dark:text-slate-100 block mb-1">3. Current and Projected Cash Flows (⌘3 / Ctrl+3):</strong>
               <p className="text-slate-500 dark:text-slate-400">
-                A dedicated visualizer and ledger table tracking cash inflows (Salary, CPP/OAS, Withdrawals), cash outflows (Living Target, Debt Service), CRA tax liabilities, registered savings, and net spendable cash surplus with live accounting Excel export.
+                Interactive Cash Flow Visualizer and full ledger table tracking inflows (Salary, CPP/OAS, Portfolio Withdrawals, Life Event Windfalls), outflows (Living Target, Debt Service, Discrete Cash Shocks), CRA tax liabilities, registered savings, and net spendable surplus with one-click Excel export.
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/25 border border-emerald-200/70 dark:border-emerald-800/50">
+              <strong className="text-slate-900 dark:text-slate-100 block mb-1">4. Retirement Readiness Check (⌘4 / Ctrl+4):</strong>
+              <p className="text-slate-600 dark:text-slate-400">
+                Dedicated readiness hub placed right before Stress Testing. Opens with <strong>Retirement Progress & Readiness Today</strong> (circular funding progress gauge, current vs. required nest egg, and readiness diagnostics) followed by <strong>Suggested Retirement Age</strong>—a stochastic <strong>Monte Carlo Retirement Age Optimizer</strong> evaluating survival probability curves across candidate retirement ages.
               </p>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
-              <strong className="text-slate-900 dark:text-slate-100 block mb-1">4. Plan Stress Test & Economic Resilience:</strong>
+              <strong className="text-slate-900 dark:text-slate-100 block mb-1">5. Plan Stress Test & Economic Resilience (⌘5 / Ctrl+5):</strong>
               <p className="text-slate-500 dark:text-slate-400">
-                Stress-test the resilience of your portfolio against severe historical economic shocks: 2008 Global Financial Crisis (-38%), 2000 Dot-com crash (-45%), 1970s high-inflation stagflation, and interest rate spikes. You can configure when the shock hits (immediate, at retirement, or at a custom age).
+                Evaluates portfolio durability against historical crashes (2008 GFC -38%, 2000 Dot-com -45%, 1970s stagflation, interest rate spikes), paired with the <strong>Stress Test Health Card</strong> and <strong>Cash Flow Contribution Stress Test</strong>. Configure shock timing (immediate, at retirement, or custom age).
               </p>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
-              <strong className="text-slate-900 dark:text-slate-100 block mb-1">5. What-If Sensitivity Lab:</strong>
+              <strong className="text-slate-900 dark:text-slate-100 block mb-1">6. What-If Sensitivity Lab (⌘6 / Ctrl+6):</strong>
               <p className="text-slate-500 dark:text-slate-400">
-                Real-time multi-variable sensitivity modeling. Adjust market returns (-3% to +3%), inflation drag, discretionary retirement spending variations, retirement age shifts, and one-time future windfalls or inheritances with instant visual delta overlays.
+                Real-time multi-variable sensitivity testing across Investment Returns, Real Estate Appreciation, and CPI Inflation deltas—displaying Crossover Point & Coast FIRE shifts alongside on-demand <strong>AI Actuarial Narrative Insights</strong> (risk rating, safe vs. vulnerable assets, and remediation tactics).
               </p>
             </div>
           </div>
+        </div>
+      )
+    },
+    {
+      id: 'f_life_events',
+      category: 'Life Events',
+      title: 'Modeling Discrete Life Events & Cash Flow Shocks',
+      badge: 'New Feature',
+      icon: CalendarClock,
+      summary: 'Simulate inheritances, RESP university funding, renovations, vehicle purchases, sabbaticals, and temporary layoffs at exact ages.',
+      keywords: 'life events shocks inheritance resp university tuition home renovation vehicle purchase sabbatical travel temporary layoff ei severance',
+      content: (
+        <div className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          <p>
+            Beyond recurring monthly budgets and mortgages, real financial plans face lump-sum windfalls, major capital purchases, and temporary career pauses. Under <strong>Profile & Plan Inputs → Life Events & Shocks</strong>, you can schedule unlimited discrete events at specific ages and durations (single-year or multi-year, nominal or inflation-indexed):
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/50">
+              <span className="font-bold text-emerald-800 dark:text-emerald-300 block mb-1">1. Lump-Sum Inflows</span>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                e.g., <strong>Expected Inheritance</strong> (tax-free under CRA rules) or taxable bonuses/business exits. Tax-free proceeds automatically fill available TFSA room before flowing into Non-Registered savings.
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-amber-50/60 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/50">
+              <span className="font-bold text-amber-800 dark:text-amber-300 block mb-1">2. Discrete Cash Outflows</span>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                e.g., <strong>RESP / University Funding</strong> (4-year tuition), <strong>$40k Home Renovation</strong>, or <strong>Vehicle Purchase</strong>. Shortfalls automatically draw down liquid reserves in tax-smart order: Non-Reg → TFSA → RRSP (last resort).
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-rose-50/60 dark:bg-rose-950/30 border border-rose-200/70 dark:border-rose-800/50">
+              <span className="font-bold text-rose-800 dark:text-rose-300 block mb-1">3. Temporary Income Shocks</span>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                e.g., <strong>Sabbatical / Travel Year</strong> (100% pay pause + travel budget) or <strong>Temporary Layoff</strong> (-50% pay with taxable EI/severance offset), targetable to Primary, Spouse, or Both.
+              </p>
+            </div>
+          </div>
+          <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
+            Active events automatically propagate through your Net Worth trajectories, Cash Flow Visualizer markers, Annual Simulation Ledger notes, and exported PDF/Excel schedules. Toggle any event on or off individually to compare its immediate impact.
+          </p>
         </div>
       )
     },
@@ -227,6 +273,7 @@ export const ApplicationHelpGuideModal: React.FC<ApplicationHelpGuideModalProps>
       badge: 'Tax Shelters',
       icon: Landmark,
       summary: 'Rules and tax implications for TFSA, RRSP, FHSA, Non-Reg, CPP, OAS, and RRIF conversion.',
+      keywords: 'tfsa rrsp fhsa rrif cpp oas clawback service canada pension splitting drawdown tax',
       content: (
         <div className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -239,27 +286,27 @@ export const ApplicationHelpGuideModal: React.FC<ApplicationHelpGuideModalProps>
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
               <span className="font-bold text-indigo-700 dark:text-indigo-400 block mb-1">RRSP (Registered Retirement Savings Plan)</span>
               <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
-                Generates an upfront tax deduction against your top marginal tax bracket. Compounding is tax-deferred. Must convert to a RRIF by December 31 of age 71. Withdrawals are taxed as regular income.
+                Generates an upfront tax deduction against your top marginal tax bracket (supports employer RRSP matching). Compounding is tax-deferred; must convert to a RRIF by December 31 of age 71.
               </p>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
               <span className="font-bold text-amber-700 dark:text-amber-400 block mb-1">FHSA (First Home Savings Account)</span>
               <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
-                Combines RRSP tax deductions on contributions ($8,000/yr up to $40,000 lifetime) with TFSA tax-free withdrawals for a qualifying first home. Can be stacked with the $60,000 RRSP HBP.
+                Combines RRSP tax deductions on contributions ($8,000/yr up to $40,000 lifetime) with TFSA tax-free withdrawals for a qualifying first home, or tax-deferred rollover into your RRSP if unused.
               </p>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
               <span className="font-bold text-purple-700 dark:text-purple-400 block mb-1">Age 71 RRIF Mandatory Conversion</span>
               <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
-                Under CRA §146, RRSPs must be converted to RRIFs by age 71. Mandatory minimum withdrawals start at age 72 (5.40% at age 72, scaling upward annually).
+                Under CRA §146, RRSPs must convert to RRIFs by age 71. Mandatory minimum withdrawals start at age 72 (5.40% at age 72, scaling upward annually). Couples benefit from CRA Pension Income Splitting at age 65+.
               </p>
             </div>
           </div>
           <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60">
             <span className="font-bold text-blue-800 dark:text-blue-300 block mb-1">Government Benefits: CPP & OAS Optimization</span>
             <p className="text-[11.5px] text-blue-700 dark:text-blue-300">
-              <strong>CPP (Age 60-70):</strong> Claiming before 65 reduces benefits by 0.6%/mo (-36% max at 60); delaying past 65 increases benefits by 0.7%/mo (+42% max at 70).<br />
-              <strong>OAS (Age 65-70):</strong> Universal monthly benefit subject to statutory clawback recovery tax (15% on net income above ~$93,208 for 2025/2026).
+              <strong>CPP (Age 60–70):</strong> Supports both percentage-of-max and direct <strong>Service Canada Statement of Contributions</strong> estimates (with automatic early-retirement dilution adjustment). Claiming before 65 reduces benefits by 0.6%/mo (-36% at 60); delaying past 65 increases benefits by 0.7%/mo (+42% at 70).<br />
+              <strong>OAS (Age 65–70):</strong> Universal CPI-indexed pension (including the +10% age-75 boost), subject to statutory clawback recovery tax (15% on net world income above ~$93,208 indexed).
             </p>
           </div>
         </div>
@@ -267,25 +314,30 @@ export const ApplicationHelpGuideModal: React.FC<ApplicationHelpGuideModalProps>
     },
     {
       id: 'f_tools_export',
-      category: 'Tools & Scenarios',
-      title: 'Tools Section: Scenarios, History, and Exporting',
-      badge: 'Productivity',
-      icon: Sliders,
-      summary: 'How to snapshot scenarios, compare retirement ages, restore versions, and export to Excel and PDF.',
+      category: 'Exports & Security',
+      title: 'Branded PDF Themes, Password Protection & Excel Progress Logs',
+      badge: 'Upgraded',
+      icon: Palette,
+      summary: 'Customize PDF visual branding across 6 themes, encrypt exported PDF & Excel files with passwords, and track live Excel generation logs.',
+      keywords: 'pdf export theme strata green wealthsimple gold minimalist slate high contrast royal navy maple crimson password protection encryption excel progress log preview modal scenarios snapshots ai persona',
       content: (
         <div className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-          <ul className="space-y-2">
-            <li>
-              <strong>Top Scenario Switcher & Sidebar Snapshots:</strong> Whenever you save more than one scenario snapshot, a top dropdown appears in the header and in the sidebar to toggle between plan variants with 1 click.
+          <ul className="space-y-2.5">
+            <li className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
+              <strong className="text-slate-900 dark:text-slate-100 block mb-0.5">Executive PDF Branding Themes & In-App Preview:</strong>
+              Before generating a PDF report, select from <strong>6 professional visual themes</strong>—<em>Strata Green</em>, <em>Wealthsimple Gold</em>, <em>Minimalist Slate</em>, <em>High Contrast</em>, <em>Royal Navy</em>, and <em>Maple Crimson</em>—using visual preview swatches (your preference is saved automatically). Reports open inside Strata’s built-in <strong>PDF.js Canvas Previewer</strong> (eliminating browser/Chrome iframe blocking) with zoom, page jump, print, fullscreen, and a <strong>live Theme Switcher</strong> in the toolbar to restyle the deck on the fly.
             </li>
-            <li>
-              <strong>Compare Ages Tool:</strong> Test multiple retirement ages (e.g. 58 vs 62 vs 65 vs 67) side-by-side to compare required nest egg, portfolio survival years, and lifetime CRA taxes.
+            <li className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
+              <strong className="text-slate-900 dark:text-slate-100 block mb-0.5">Document Password Protection (PDF & Excel):</strong>
+              Every PDF or Excel export prompts whether to lock the file with an open password (requiring password confirmation before download). Protected PDFs use native PDF encryption (and can be locked, re-keyed, or unlocked directly from the preview toolbar), while protected Excel workbooks use genuine <strong>AES-256 OOXML encryption</strong> requiring the password to open in Microsoft Excel, Apple Numbers, or LibreOffice.
             </li>
-            <li>
-              <strong>Master Comprehensive Excel Export:</strong> The green Excel button in the header exports a complete multi-tab workbook containing the Annual Simulation Ledger, Estate Planning Ledger, Stress Test Ledgers, Expat Ledger, and Cash Flow Projections—all with native Excel formulas and accounting formatting.
+            <li className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
+              <strong className="text-slate-900 dark:text-slate-100 block mb-0.5">Master Multi-Tab Excel Workbook & Live Progress Log:</strong>
+              Exports a formula-driven <code>.xlsx</code> workbook (Annual Simulation Ledger, Cash Flow Projections, Estate Ledger, Stress Test Ledgers, and Expat Ledger). During generation, the <strong>Excel Export Overlay</strong> displays a 3-phase tracker and a real-time timestamped text log (e.g., <em>Calculating tax liabilities</em>, <em>Generating investment schedules</em>, <em>Formatting workbook</em>, <em>Applying AES-256 encryption</em>).
             </li>
-            <li>
-              <strong>Executive PDF Report:</strong> The PDF export button in the sidebar compiles a branded client presentation deck complete with scorecards, key milestones, and year-by-year cashflow projections.
+            <li className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
+              <strong className="text-slate-900 dark:text-slate-100 block mb-0.5">Scenarios, AI Personas & Comparisons:</strong>
+              Generate realistic Canadian profiles from natural language via <strong>AI & Standard Personas</strong> (<kbd className="px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">⌘⇧P</kbd>), save versioned snapshots in <strong>Plan History</strong> (<kbd className="px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">⌘H</kbd>), switch variants via the top <strong>Scenario Switcher</strong>, or compare retirement ages (<kbd className="px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">⌘⇧A</kbd>) and saved snapshots (<kbd className="px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">⌘⇧S</kbd>) side-by-side.
             </li>
           </ul>
         </div>
@@ -294,27 +346,28 @@ export const ApplicationHelpGuideModal: React.FC<ApplicationHelpGuideModalProps>
     {
       id: 'f_keyboard_shortcuts',
       category: 'Keyboard & Focus',
-      title: 'Focus Mode & Mouse-Free Arrow Key Navigation',
+      title: 'Focus Mode, Command Palette & Mouse-Free Navigation',
       badge: 'Accessibility',
       icon: Keyboard,
-      summary: 'Navigate dashboard tabs and input sub-components using only Up, Down, Left, and Right arrow keys.',
+      summary: 'Drive all 6 dashboard tabs, input sub-components, and modals using only keyboard shortcuts and arrow keys.',
+      keywords: 'keyboard shortcuts focus mode arrow keys command palette accessibility hotkeys',
       content: (
         <div className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           <p>
-            Turn on <strong>Focus Mode</strong> from the top header (or press <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">F</kbd>) to drive Strata completely without a mouse:
+            Turn on <strong>Focus Mode</strong> from the top header (or press <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">F</kbd>) to drive Strata completely without a mouse, or open the <strong>Command Palette</strong> (<kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">⌘K / Ctrl+K</kbd> or <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">/</kbd>) to search any tab, input section, or action:
           </p>
           <ul className="space-y-2 text-[11.5px]">
             <li>
-              <strong>Switch Horizontal Tabs (<kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">←</kbd> / <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">→</kbd>):</strong> Glide through the 5 Dashboard tabs or all visible Profile & Plan Input tabs.
+              <strong>Switch Horizontal Tabs (<kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">←</kbd> / <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">→</kbd>):</strong> Glide through all <strong>6 Dashboard tabs</strong> or all visible Profile & Plan Input tabs (including Life Events & Shocks).
             </li>
             <li>
-              <strong>Enter & Navigate Input Sub-Components (<kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">↓</kbd> / <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">↑</kbd>):</strong> Press Down from any tab to enter its input fields, sliders, toggles, and buttons. Use Up/Down/Left/Right to jump spatially across cards; sliders and text inputs retain Left/Right for values and cursor movement.
+              <strong>Enter & Navigate Input Sub-Components (<kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">↓</kbd> / <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">↑</kbd>):</strong> Press Down from any tab to enter its input fields, sliders, toggles, and buttons. Sliders and text inputs retain Left/Right for values and cursor movement.
             </li>
             <li>
               <strong>Return to Tabs or Exit (<kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">Esc</kbd>):</strong> Pressing Escape from inside a control pops focus back to the Tab Bar; pressing Escape at the Tab Bar exits Focus Mode.
             </li>
             <li>
-              <strong>Jump Views & Tabs Anywhere:</strong> Use <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">Alt+←/→</kbd> to switch tabs from deep inside a form, or <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">Alt+↑/↓</kbd> to switch between Dashboard, Inputs, Estate, and Expat views.
+              <strong>Jump Views & Modals Anywhere:</strong> Use <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">Alt+←/→</kbd> to switch tabs from deep inside a form, <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">Alt+↑/↓</kbd> to switch primary views, or <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">⌘⇧A / S / P / R</kbd> to launch Compare Ages, Compare Snapshots, AI Personas, and the CRA Wealth Guide.
             </li>
           </ul>
         </div>
@@ -329,90 +382,104 @@ export const ApplicationHelpGuideModal: React.FC<ApplicationHelpGuideModalProps>
     {
       id: 't_stack',
       category: 'System Stack',
-      title: 'Technical Stack & Client-Authoritative Architecture',
+      title: 'Technical Stack, Code-Splitting & Chunk Resilience',
       badge: 'Architecture',
       icon: Cpu,
-      summary: 'React 19 SPA, Vite 8, TypeScript 5.8, Tailwind CSS v4, and Zustand state management.',
+      summary: 'React 19 SPA, Vite 8, TypeScript 5.8, Tailwind CSS v4, Recharts 3, Web Workers, and Express full-stack server.',
+      keywords: 'stack react vite typescript tailwind zustand recharts express pdfjs exceljs jspdf officecrypto manualChunks dynamicImportWithRetry lazy suspense',
       content: (
         <div className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           <p>
-            The application is built as an ultra-responsive, zero-latency client-side financial computation engine running in a modern React Single-Page Application (SPA):
+            Strata runs as a hybrid client-authoritative React Single-Page Application backed by a lightweight Express server (<code>server.ts</code>) that handles AI endpoints and binary OOXML workbook encryption while keeping all core financial simulations instant and local.
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 font-mono text-[11px]">
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
-              <div className="font-bold text-slate-900 dark:text-slate-100 font-sans mb-1">Frontend Core</div>
+              <div className="font-bold text-slate-900 dark:text-slate-100 font-sans mb-1">Frontend & Visualization</div>
               <ul className="space-y-1 text-slate-600 dark:text-slate-400">
-                <li>• React: 19.0.1 (Strict Functional Hooks)</li>
-                <li>• Bundler: Vite 8.3.0</li>
-                <li>• Language: TypeScript 5.8 (Strict Typing)</li>
-                <li>• Styling: Tailwind CSS v4 (@import "tailwindcss")</li>
-                <li>• Icons: Lucide React (Tree-shaken)</li>
+                <li>• React 19.0.1 + TypeScript 5.8 (Strict)</li>
+                <li>• Vite 8.3.0 + @tailwindcss/vite (v4)</li>
+                <li>• Recharts 3.11 (Assets vs. Liabilities)</li>
+                <li>• Custom SVG Charts + Motion v12</li>
+                <li>• @tanstack/react-virtual + Lucide Icons</li>
               </ul>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
-              <div className="font-bold text-slate-900 dark:text-slate-100 font-sans mb-1">State & Engine</div>
+              <div className="font-bold text-slate-900 dark:text-slate-100 font-sans mb-1">State, Exports & Backend</div>
               <ul className="space-y-1 text-slate-600 dark:text-slate-400">
-                <li>• State Store: Zustand 5.0.16 with useShallow</li>
-                <li>• Spreadsheet Engine: ExcelJS 4.4.0</li>
-                <li>• Document Generation: jsPDF + autoTable</li>
-                <li>• Virtualization: @tanstack/react-virtual</li>
-                <li>• Backend / API: Node.js Express + @google/genai</li>
+                <li>• Zustand 5.0.16 with useShallow slices</li>
+                <li>• ExcelJS 4.4.0 + officecrypto-tool (AES-256)</li>
+                <li>• jsPDF 4.2 + autoTable 5.0 + pdfjs-dist 6.5</li>
+                <li>• Dedicated ES Module Web Workers</li>
+                <li>• Express 4.21 + @google/genai (Gemini 3.8)</li>
               </ul>
             </div>
           </div>
-          <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
-            <strong>Client-Authoritative Execution:</strong> All simulation iterations, compound growth math, and tax bracket calculations occur synchronously on the client thread in sub-10 milliseconds. This enables real-time reactive sliders with zero network hops or latency.
-          </p>
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 text-[11.5px] space-y-1">
+            <strong className="text-slate-900 dark:text-slate-100 block">Bundle Splitting & Dynamic Import Resilience:</strong>
+            <p className="text-slate-500 dark:text-slate-400">
+              Secondary dashboard tabs, modals, the Recharts visualizer, and heavy export engines are lazily loaded via <code>React.lazy</code> / <code>Suspense</code> and isolated in dedicated Vite <code>manualChunks</code> (<code>vendor-excel</code>, <code>vendor-pdf</code>, <code>vendor-pdfjs</code>, <code>vendor-motion</code>). <code>vite.config.ts</code> pre-bundles export libraries via <code>optimizeDeps.include</code> to prevent mid-session <code>504 Outdated Optimize Dep</code> failures, while <code>src/utils/dynamicImportWithRetry.ts</code> adds automatic backoff retries on transient chunk fetch errors.
+            </p>
+          </div>
         </div>
       )
     },
     {
       id: 't_engine_pipeline',
-      category: 'Simulation Pipeline',
-      title: 'Simulation Math & Annual Loop Execution Pipeline',
+      category: 'Simulation Engine',
+      title: 'Modular Simulation Engine & Web Worker Pipeline',
       badge: 'Core Engine',
       icon: Calculator,
-      summary: 'Inside src/utils/simulator.ts: step-by-step annual execution cycle and decumulation ordering.',
+      summary: 'Inside src/utils/simulator.ts, src/utils/engine/*, simulator.worker.ts, and monteCarlo.worker.ts.',
+      keywords: 'engine pipeline simulator worker monte carlo life events decumulation drawdown fastSimulator contributions mortgage',
       content: (
         <div className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           <p>
-            The simulation is executed via <code>runSimulation(inputs: RetirementInputs)</code> in <code>src/utils/simulator.ts</code>. It loops sequentially through every calendar year from <code>currentAge</code> to <code>lifeExpectancy</code>:
+            The simulation orchestrator <code>runRetirementSimulation()</code> in <code>src/utils/simulator.ts</code> delegates to 8 specialized sub-modules under <code>src/utils/engine/</code>, iterating sequentially from <code>currentAge</code> through <code>lifeExpectancy</code>:
           </p>
           <div className="p-3 rounded-xl bg-slate-900 text-slate-200 font-mono text-[11px] overflow-x-auto space-y-1.5 border border-slate-800">
-            <div className="text-emerald-400 font-bold">// Annual Execution Loop (Age = currentAge to lifeExpectancy)</div>
-            <div>1. Phase Check: isRetired = (age &gt;= retirementAge);</div>
-            <div>2. Income Compounding: salary = base * (1 + salaryGrowthRate)^(age - currentAge);</div>
-            <div>3. Debt Service: amortizeLoan(balance, rate, term); apply extra prepayment;</div>
-            <div>4. Working Contributions: allocate Waterfall (RRSP + Employer Match -&gt; TFSA -&gt; FHSA -&gt; NonReg);</div>
-            <div>5. Asset Growth: balance[i] = balance[i] * (1 + accountReturnRate[i]);</div>
-            <div>6. Pension Entitlements: cpp = calcCpp(cppAge, method); oas = calcOas(oasAge, yearsResident);</div>
-            <div>7. Decumulation Waterfall: withdraw from Non-Reg -&gt; TFSA -&gt; RRSP (or Meltdown order);</div>
-            <div>8. RRIF Prescribed Draw: if (age &gt;= 72) enforce CRA statutory min withdrawal factor;</div>
-            <div>9. CRA Tax Calculation: run progressive brackets for Federal + Provincial tax codes;</div>
-            <div>10. Net Spendable Surplus: surplus = TotalInflow - LivingOutflow - Debt - CRATaxPaid;</div>
+            <div className="text-emerald-400 font-bold">// Modular Annual Execution Loop (src/utils/simulator.ts)</div>
+            <div>1. Housing & Mortgage: calculateMortgageAndHousingForYear() (primary + investment properties)</div>
+            <div>2. Life Events & Shocks: evaluateLifeEventsForYear() (windfalls, outflows, income pause / EI)</div>
+            <div>3. Debt Amortization: calculateDebtsForYear() (consumer loans, prepayments, payoff tracking)</div>
+            <div>4. Working Contributions: calculateContributionsForYear() (RRSP + Employer Match, TFSA, FHSA, NonReg)</div>
+            <div>5. Pre-Retirement Shocks: fundLiquidCashDeficit() (Non-Reg -&gt; TFSA -&gt; RRSP last resort) &amp; depositWindfallToAccounts()</div>
+            <div>6. Compounding Growth: calculateInvestmentReturnsForYear() (per-account returns + stress shock overrides)</div>
+            <div>7. Pensions &amp; Taxes: calculateGovernmentPensionsForYear() + calculateRetirementTaxesAndCashflow()</div>
+            <div>8. Decumulation Waterfall: calculateDecumulationForYear() (enforces CRA Age 72+ RRIF minimums)</div>
+            <div>9. Milestone Evaluation: evaluateSimulationMilestones() (Crossover Point &amp; Coast FIRE viability)</div>
           </div>
-          <p className="text-[11.5px]">
-            <strong>Decumulation Strategy Modes:</strong> The engine implements 3 distinct decumulation drawdown algorithms:
-          </p>
-          <ul className="list-disc pl-4 space-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-            <li><code>pro_rata</code>: Proportionate withdrawals across all funded accounts based on current asset allocation.</li>
-            <li><code>non_reg_first</code>: Exhausts taxable non-registered capital first, shielding TFSA and RRSP for maximum tax-sheltered compounding.</li>
-            <li><code>rrsp_meltdown</code>: Strategically draws down RRSP balances early to maximize low marginal tax brackets and prevent future RRIF age 72 OAS clawback spikes.</li>
-          </ul>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
+              <strong className="text-slate-900 dark:text-slate-100 block mb-1">Off-Main-Thread Web Workers</strong>
+              <p className="text-slate-500 dark:text-slate-400">
+                <code>simulator.worker.ts</code> (via <code>simulationClient.ts</code>, 1.5s timeout fallback) handles debounced recalculations without main-thread jank. <code>monteCarlo.worker.ts</code> (via <code>monteCarloClient.ts</code>, 3s timeout fallback) executes multi-hundred-trial stochastic sweeps using <code>fastSimulator.ts</code> for the Retirement Age Optimizer.
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
+              <strong className="text-slate-900 dark:text-slate-100 block mb-1">4 Decumulation Drawdown Modes</strong>
+              <ul className="list-disc pl-4 space-y-0.5 text-slate-500 dark:text-slate-400">
+                <li><code>tax_efficient</code>: Exhausts Non-Reg first, preserving TFSA/RRSP shelter.</li>
+                <li><code>rrsp_meltdown</code>: Early RRSP drawdowns to smooth brackets pre-72.</li>
+                <li><code>proportional</code>: Pro-rata withdrawals across funded accounts.</li>
+                <li><code>tfsa_first</code>: Prioritizes tax-free TFSA to shield OAS clawback.</li>
+              </ul>
+            </div>
+          </div>
         </div>
       )
     },
     {
       id: 't_tax_engine',
       category: 'Tax Engine',
-      title: 'Canadian Tax Engine & Statutory Formulas',
+      title: 'Canadian Tax Engine, Estate & Expat Statutory Formulas',
       badge: 'ITA Rules',
       icon: Receipt,
-      summary: 'Progressive provincial brackets, Basic Personal Amount formulas, OAS clawback, and CPP multipliers.',
+      summary: 'Progressive provincial brackets, OAS clawback, Service Canada CPP dilution, CRA §70(5) estate tax, and §128.1 departure tax.',
+      keywords: 'tax canadianTax brackets bpa oas clawback cpp service canada rrif estate 70(5) probate expat 128.1 part xiii',
       content: (
         <div className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           <p>
-            Implemented in <code>src/utils/canadianTax.ts</code> and <code>src/utils/simulator.ts</code>, the tax engine implements actual Canadian Income Tax Act (ITA) specifications:
+            Implemented across <code>src/utils/canadianTax.ts</code>, <code>cppCalculator.ts</code>, <code>estatePlanning.ts</code>, and <code>expatSimulator.ts</code>, the tax layer encodes Canadian Income Tax Act (ITA) rules:
           </p>
           <div className="space-y-2.5">
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
@@ -421,25 +488,25 @@ export const ApplicationHelpGuideModal: React.FC<ApplicationHelpGuideModalProps>
                 Tax = ∑ (Bracket_Income_i × Rate_i) - (BPA × 15%) - PensionCredit - AgeAmountCredit
               </p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                Supports all 10 provinces and 3 territories, including Quebec's separate federal abatement (-16.5%) and Ontario Health Premium scales.
+                Covers all 10 provinces and 3 territories, including Quebec’s 16.5% federal abatement, Ontario Health Premium, and spousal pension income splitting for married households age 65+.
               </p>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
-              <span className="font-bold text-slate-900 dark:text-slate-100 block mb-1">2. OAS Clawback Recovery Surtax Formula</span>
+              <span className="font-bold text-slate-900 dark:text-slate-100 block mb-1">2. OAS Clawback Recovery Surtax & Age-75 Boost</span>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
                 OAS_Clawback = max(0, min(Gross_OAS, 0.15 × (Net_World_Income - Clawback_Threshold)))
               </p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                Modeled at the 2025/2026 threshold (~$93,208 indexed to CPI). Fully eliminates OAS when net taxable income exceeds ~$148,000.
+                Indexed from the 2025/2026 ~$93,208 threshold with statutory +10% permanent OAS increase at age 75.
               </p>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
-              <span className="font-bold text-slate-900 dark:text-slate-100 block mb-1">3. CPP Early / Delayed Actuarial Adjustments</span>
+              <span className="font-bold text-slate-900 dark:text-slate-100 block mb-1">3. CPP Actuarial Adjustments & Early-Retirement Dilution</span>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
                 Factor = age &lt; 65 ? (1 - (65 - age) × 0.072) : (1 + (age - 65) × 0.084)
               </p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                Produces permanent statutory adjustments: 64% of base at age 60, up to 142% of base at age 70.
+                Supports both percentage-of-max and Service Canada Statement of Contributions inputs, adjusting the 39-year contributory divisor (after the 17% drop-out buffer) if you retire early or experience career shocks.
               </p>
             </div>
           </div>
@@ -449,50 +516,96 @@ export const ApplicationHelpGuideModal: React.FC<ApplicationHelpGuideModalProps>
     {
       id: 't_state_management',
       category: 'State & Reactivity',
-      title: 'Zustand State Store & Atomic Re-rendering Discipline',
+      title: 'Zustand Store, Global Section Collapsibility & Auto-Save',
       badge: 'State Machine',
       icon: Database,
-      summary: 'Inside src/store/useSimulationStore.ts: single source of truth, shallow selectors, and snapshot rollbacks.',
+      summary: 'Inside src/store/useSimulationStore.ts: atomic useShallow slices, page-aware Collapse All, snapshots, and zero-render auto-save.',
+      keywords: 'zustand store useShallow collapsedSections getSectionKeysForPage autosave localStorage snapshots history pdfThemeId',
       content: (
         <div className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           <p>
-            State is centralized in <code>useSimulationStore</code> with strict immutable state transitions:
+            Application state is centralized in <code>src/store/useSimulationStore.ts</code> with strict render-isolation discipline:
           </p>
           <ul className="space-y-2 text-[11.5px]">
             <li>
-              <strong>Decoupled Snapshotting:</strong> Every time inputs change, the simulation recomputes <code>yearlyResults</code> and <code>summary</code>. Users can call <code>saveSnapshot(label)</code> to create an immutable deep-clone in <code>state.history</code>.
+              <strong>Atomic Shallow Selectors:</strong> Components subscribe to targeted primitives or <code>useShallow</code> slices (e.g. <code>NetWorthOverTimeVisualizer</code>, <code>InputPanel</code>) so editing one field never cascades re-renders across unrelated tabs or charts.
             </li>
             <li>
-              <strong>Shallow Subscription Slices:</strong> To prevent re-render cascades in complex charts and tables, components subscribe via Zustand's <code>useShallow</code> (e.g. <code>useSimulationStore(useShallow((s) =&gt; s.yearlyResults))</code>).
+              <strong>Page-Scoped Universal Collapsibility:</strong> <code>getSectionKeysForPage(activeView, activeDashboardTab)</code> provides a single source of truth mapping every view and all 6 dashboard tabs to their exact collapsible section IDs. Individual <code>SectionCollapseButton</code> headers and the global Header <strong>Collapse All / Expand All</strong> button stay 100% synchronized.
             </li>
             <li>
-              <strong>Zero Hook Order Violations:</strong> Components maintain unconditional hook calls at the top level to strictly adhere to React 19 rules of hooks.
+              <strong>Zero-Render Auto-Save Persistence:</strong> <code>AutoSaveStatusBadge</code> inside <code>InputPanel.tsx</code> attaches an imperative <code>useSimulationStore.subscribe()</code> listener (1.2s debounce, 25s interval, plus <code>beforeunload</code> and <code>visibilitychange</code> flushes) to persist plan data to <code>localStorage</code> without re-rendering form inputs.
+            </li>
+            <li>
+              <strong>Immutable Snapshots & Preferences:</strong> <code>saveSnapshot()</code> stores deep-cloned plan variants in <code>history</code> for instant switching or comparison; user preferences like <code>pdfThemeId</code> and dark/light <code>theme</code> persist in <code>localStorage</code>, while PDF preview passwords remain strictly ephemeral in memory and are wiped when closing the preview modal.
             </li>
           </ul>
         </div>
       )
     },
     {
-      id: 't_excel_engine',
-      category: 'Export Engine',
-      title: 'Audit-Grade Excel Workbook Generation Engine',
-      badge: 'ExcelJS',
-      icon: FileSpreadsheet,
-      summary: 'Inside src/utils/excelExport.ts: native Excel formula construction and multi-tab master workbooks.',
+      id: 't_export_security',
+      category: 'Exports & Security',
+      title: 'PDF Theme Engine, PDF.js Previewer & AES-256 Excel Encryption',
+      badge: 'Security & Export',
+      icon: Lock,
+      summary: 'How pdfThemes.ts, pdfExport.ts, PdfPreviewModal.tsx, excelExportRunner.ts, and /api/encrypt-excel work end-to-end.',
+      keywords: 'pdf export themes palette jspdf encryption pdfjs canvas worker chrome iframe excel exceljs progress log officecrypto aes-256 password',
+      content: (
+        <div className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 space-y-1.5">
+              <strong className="text-slate-900 dark:text-slate-100 block">1. PDF Visual Themes & Native Encryption</strong>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <code>src/utils/pdfThemes.ts</code> defines 6 semantic <code>PdfThemePalette</code> definitions (<code>bannerBg</code>, <code>bannerAccent</code>, <code>bannerTitle</code>, <code>badgeBg</code>, <code>accentTint</code>, ink scales, and financial RGB tuples) supporting both dark-banner and light-banner themes (e.g. <em>Minimalist Slate</em>) with accessible contrast. At build start, <code>pdfExport.ts</code> swaps the active palette and applies native <code>jsPDF</code> open-password <code>encryption</code> if requested via the Promise-based <code>exportPasswordPrompt.ts</code> bridge.
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 space-y-1.5">
+              <strong className="text-slate-900 dark:text-slate-100 block">2. Chrome-Safe PDF.js Canvas Previewer</strong>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Instead of embedding blocked <code>blob:</code> iframes, <code>PdfPreviewModal.tsx</code> renders every page onto HiDPI HTML5 <code>&lt;canvas&gt;</code> elements using <code>pdfjs-dist</code> and a same-origin Vite worker (<code>pdf.worker.min.mjs?url</code>). Encrypted PDFs unlock smoothly for preview via the in-memory <code>sessionPassword</code>, and live theme switches regenerate the preview while preserving password state.
+              </p>
+            </div>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-900 text-slate-200 font-mono text-[11px] border border-slate-800 space-y-1 overflow-x-auto">
+            <div className="text-indigo-400 font-bold">// ExcelJS Live Formulas + Server-Side OOXML AES-256 Encryption</div>
+            <div>1. excelExportRunner.ts streams timestamped ExcelExportLogEntry[] into ExcelExportOverlay</div>
+            <div>2. excelExport.ts builds multi-tab .xlsx with live SUM/IF formulas &amp; accounting masks</div>
+            <div>3. If password set -&gt; POST /api/encrypt-excel (application/octet-stream + x-export-password-b64)</div>
+            <div>4. server.ts runs officeCrypto.encrypt(buf, &#123; password &#125;) -&gt; verifies isEncrypted() -&gt; Cache-Control: no-store</div>
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 't_api_ai',
+      category: 'Backend & AI',
+      title: 'Express Server Routes & Resilient AI Fallback Layer',
+      badge: 'Node.js API',
+      icon: Server,
+      summary: 'Inside server.ts: Gemini 3.8 Flash endpoints, 30-minute quota circuit breaker, and deterministic actuarial fallbacks.',
+      keywords: 'server express api gemini generate-persona explain-ledger-value what-if-narrative encrypt-excel fallback heuristic quota',
       content: (
         <div className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           <p>
-            Unlike typical tools that export flat CSVs with baked numbers, Strata’s Excel engine (<code>src/utils/excelExport.ts</code>) generates native <code>.xlsx</code> workbooks with dynamic spreadsheet formulas:
+            <code>server.ts</code> runs Express on port 3000 (mounting <code>vite.middlewares</code> in development and serving <code>dist/</code> in production) and exposes four stateless API endpoints:
           </p>
-          <div className="p-3 rounded-xl bg-slate-900 text-slate-200 font-mono text-[11px] border border-slate-800 space-y-1">
-            <div className="text-indigo-400 font-bold">// Preserved Live Excel Formulas</div>
-            <div>cellTotalInflow.value = &#123; formula: `SUM(D$&#123;row&#125;:F$&#123;row&#125;)`, result: totalInflow &#125;;</div>
-            <div>cellTotalOutflow.value = &#123; formula: `SUM(H$&#123;row&#125;:I$&#123;row&#125;)`, result: totalOutflow &#125;;</div>
-            <div>cellNetSurplus.value = &#123; formula: `G$&#123;row&#125;-J$&#123;row&#125;-K$&#123;row&#125;`, result: netSurplus &#125;;</div>
-            <div>cellPhase.value = &#123; formula: `IF(A$&#123;row&#125;&gt;=$&#123;retireAge&#125;, "Retirement", "Working")`, result: phase &#125;;</div>
-          </div>
+          <ul className="space-y-1.5 text-[11px] font-mono">
+            <li className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60">
+              <strong className="text-indigo-700 dark:text-indigo-400">POST /api/generate-persona</strong> — Converts natural-language descriptions into validated, CRA-compliant <code>RetirementInputs</code> JSON (sanitized via <code>sanitizePersona</code>).
+            </li>
+            <li className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60">
+              <strong className="text-indigo-700 dark:text-indigo-400">POST /api/explain-ledger-value</strong> — Explains any simulation row/metric with plain-English summary, statutory formula, plugged-in math breakdown, and follow-up questions (15s timeout).
+            </li>
+            <li className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60">
+              <strong className="text-indigo-700 dark:text-indigo-400">POST /api/what-if-narrative</strong> — Synthesizes macro risk ratings, safe vs. vulnerable Canadian assets, milestone velocity shifts, and remediation tactics (15s timeout).
+            </li>
+            <li className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60">
+              <strong className="text-emerald-700 dark:text-emerald-400">POST /api/encrypt-excel</strong> — Accepts raw <code>.xlsx</code> binary buffers (up to 50 MB) and returns ECMA-376 Agile AES-256 encrypted workbooks via <code>officecrypto-tool</code>.
+            </li>
+          </ul>
           <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
-            Worksheets feature frozen header rows (split at row 5), zebra stripe backgrounds, currency formatting masks (<code>$#,##0;($#,##0);"-"</code>), and classic double-underline accounting total borders.
+            <strong>Graceful Quota Circuit Breaker:</strong> All AI routes run <code>gemini-3.8-flash</code> with server-side <code>GEMINI_API_KEY</code>. If no API key is configured, a request exceeds 15 seconds, or a <code>429 RESOURCE_EXHAUSTED</code> response occurs, a 30-minute cooldown automatically routes requests to Strata’s deterministic Canadian actuarial heuristic engine—ensuring zero broken UI states.
           </p>
         </div>
       )
@@ -511,7 +624,8 @@ export const ApplicationHelpGuideModal: React.FC<ApplicationHelpGuideModalProps>
         const matchTitle = s.title.toLowerCase().includes(q);
         const matchCategory = s.category.toLowerCase().includes(q);
         const matchSummary = s.summary.toLowerCase().includes(q);
-        return matchTitle || matchCategory || matchSummary;
+        const matchKeywords = s.keywords ? s.keywords.toLowerCase().includes(q) : false;
+        return matchTitle || matchCategory || matchSummary || matchKeywords;
       }
       return true;
     });
@@ -757,9 +871,9 @@ export const ApplicationHelpGuideModal: React.FC<ApplicationHelpGuideModalProps>
                       </kbd>
                     </div>
                     <div className="flex items-center justify-between gap-2 py-0.5">
-                      <span className="text-slate-600 dark:text-slate-300">Jump to Dashboard Tabs 1–5</span>
+                      <span className="text-slate-600 dark:text-slate-300">Jump to Dashboard Tabs 1–6</span>
                       <kbd className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[10px] font-bold text-slate-700 dark:text-slate-200 shrink-0">
-                        {isMac ? '⌘1–⌘5' : 'Ctrl+1–5'}
+                        {isMac ? '⌘1–⌘6' : 'Ctrl+1–6'}
                       </kbd>
                     </div>
                     <div className="flex items-center justify-between gap-2 py-0.5">
@@ -769,9 +883,9 @@ export const ApplicationHelpGuideModal: React.FC<ApplicationHelpGuideModalProps>
                       </kbd>
                     </div>
                     <div className="flex items-center justify-between gap-2 py-0.5">
-                      <span className="text-slate-600 dark:text-slate-300">Estate / Expat Planning</span>
+                      <span className="text-slate-600 dark:text-slate-300">Estate / Expat / CRA Guide</span>
                       <kbd className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[10px] font-bold text-slate-700 dark:text-slate-200 shrink-0">
-                        {isMac ? '⌘⇧E / ⌘⇧X' : 'Ctrl+Shift+E / X'}
+                        {isMac ? '⌘⇧E · X · R' : 'Ctrl+Shift+E · X · R'}
                       </kbd>
                     </div>
                     <div className="flex items-center justify-between gap-2 py-0.5">
