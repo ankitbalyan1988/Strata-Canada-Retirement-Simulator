@@ -8,6 +8,7 @@ import { ToastBanner } from './components/ToastBanner';
 import { ExcelExportOverlay } from './components/ExcelExportOverlay';
 import { ExportPasswordModal } from './components/ExportPasswordModal';
 import { FocusModeHUD } from './components/FocusModeHUD';
+import { ProfileNarrativeInsights } from './components/ProfileNarrativeInsights';
 import { ModuleLoadingFallback } from './components/ModuleLoadingFallback';
 import { AppIcon } from './components/AppIcon';
 import { useSimulationStore } from './store/useSimulationStore';
@@ -330,24 +331,23 @@ export default function App() {
           </aside>
         )}
 
-        {/* Floating Quick Theme Toggle (Always Accessible on Screen) */}
-        <aside aria-label="Quick Theme Switcher" className="fixed bottom-5 right-5 z-40">
+        {/* Floating Bottom-Right Dock: Theme Switcher + AI Narrative Insights & Q&A Launcher */}
+        <aside aria-label="Quick Actions & AI Plan Insights" className="fixed bottom-5 right-4 sm:right-5 z-40 flex items-center gap-2.5">
           <button
             type="button"
             onClick={toggleTheme}
-            className="group flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700/80 shadow-md hover:shadow-lg hover:border-emerald-500/50 dark:hover:border-emerald-500/50 transition cursor-pointer text-xs font-semibold"
+            className="group flex items-center justify-center w-10 h-10 rounded-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700/80 shadow-md hover:shadow-lg hover:border-emerald-500/50 dark:hover:border-emerald-500/50 transition cursor-pointer"
             title={theme === 'dark' ? 'Switch to Light theme' : 'Switch to Dark theme'}
             aria-label={theme === 'dark' ? 'Switch to Light theme' : 'Switch to Dark theme'}
           >
-            <div className="w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center transition-transform group-hover:scale-110">
-              {theme === 'dark' ? (
-                <Sun className="w-3.5 h-3.5 text-amber-400 fill-amber-400/20" />
-              ) : (
-                <Moon className="w-3.5 h-3.5 text-emerald-600 fill-emerald-600/20" />
-              )}
-            </div>
-            <span className="hidden sm:inline">{theme === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
+            {theme === 'dark' ? (
+              <Sun className="w-4 h-4 text-amber-400 fill-amber-400/20 transition-transform group-hover:scale-110" />
+            ) : (
+              <Moon className="w-4 h-4 text-emerald-600 fill-emerald-600/20 transition-transform group-hover:scale-110" />
+            )}
           </button>
+
+          <ProfileNarrativeInsights />
         </aside>
       </div>
     </div>

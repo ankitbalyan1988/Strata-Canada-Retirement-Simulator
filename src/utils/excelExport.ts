@@ -2166,7 +2166,7 @@ export async function exportMasterComprehensiveExcel({
 
 export interface CashFlowExcelExportOptions {
   data: YearSimulationResult[];
-  filterMode?: 'all' | 'working' | 'retirement' | 'milestones';
+  filterMode?: 'all' | 'working' | 'retirement' | 'milestones' | 'deficits';
   retirementAge: number;
   province?: string;
   inputs?: RetirementInputs;

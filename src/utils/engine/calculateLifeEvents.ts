@@ -1,4 +1,5 @@
 import {
+  CashflowBufferAccount,
   LifeEvent,
   LifeEventCategory,
   LifeEventKind,
@@ -6,6 +7,34 @@ import {
 } from '../../types/retirement';
 import { calculateCanadianTax, TFSA_ANNUAL_LIMIT } from '../canadianTax';
 import { ContributionBalances } from './calculateContributions';
+
+export const DEFAULT_CASHFLOW_BUFFER_ORDER: CashflowBufferAccount[] = ['nonReg', 'tfsa', 'rrsp'];
+
+export function resolveCashflowBufferOrder(order?: CashflowBufferAccount[]): CashflowBufferAccount[] {
+  if (order === undefined) {
+    return [...DEFAULT_CASHFLOW_BUFFER_ORDER];
+  }
+  const seen = new Set<CashflowBufferAccount>();
+  const valid: CashflowBufferAccount[] = [];
+  for (const item of order) {
+    if ((item === 'nonReg' || item === 'tfsa' || item === 'rrsp') && !seen.has(item)) {
+      seen.add(item);
+      valid.push(item);
+    }
+  }
+  return valid;
+}
+
+export function getBufferAccountLabel(account: CashflowBufferAccount): string {
+  switch (account) {
+    case 'nonReg':
+      return 'Non-Registered';
+    case 'tfsa':
+      return 'TFSA';
+    case 'rrsp':
+      return 'RRSP';
+  }
+}
 
 export interface LifeEventPreset {
   id: string;
@@ -241,15 +270,23 @@ export interface LiquidDeficitDrawResult {
   nonRegWithdrawn: number;
   tfsaWithdrawn: number;
   rrspWithdrawn: number;
+  pNonRegWithdrawn: number;
+  sNonRegWithdrawn: number;
+  pTfsaWithdrawn: number;
+  sTfsaWithdrawn: number;
+  pRrspWithdrawn: number;
+  sRrspWithdrawn: number;
   rrspWithdrawalTax: number;
+  pRrspTax: number;
+  sRrspTax: number;
   totalFunded: number;
   remainingGap: number;
+  accountsUsed: CashflowBufferAccount[];
 }
 
 /**
- * Funds a pre-retirement cash flow deficit (caused by discrete shocks like a $40k renovation,
- * vehicle purchase, university tuition, sabbatical, or temporary layoff) by drawing down
- * liquid savings in tax-smart order: Non-Registered -> TFSA -> RRSP (last resort).
+ * Funds a cash flow deficit at any stage of life by cascading through the user's
+ * selected buffer accounts in priority order (default: Non-Registered -> TFSA -> RRSP).
  */
 export function fundLiquidCashDeficit(
   deficitAmount: number,
@@ -257,90 +294,211 @@ export function fundLiquidCashDeficit(
   isCouple: boolean,
   province: RetirementInputs['province'],
   age: number,
-  existingPrimaryTaxable: number
+  existingPrimaryTaxable: number,
+  bufferOrder?: CashflowBufferAccount[],
+  existingSpouseTaxable: number = 0,
+  spouseAge?: number
 ): LiquidDeficitDrawResult {
   if (deficitAmount <= 1) {
     return {
       nonRegWithdrawn: 0,
       tfsaWithdrawn: 0,
       rrspWithdrawn: 0,
+      pNonRegWithdrawn: 0,
+      sNonRegWithdrawn: 0,
+      pTfsaWithdrawn: 0,
+      sTfsaWithdrawn: 0,
+      pRrspWithdrawn: 0,
+      sRrspWithdrawn: 0,
       rrspWithdrawalTax: 0,
+      pRrspTax: 0,
+      sRrspTax: 0,
       totalFunded: 0,
-      remainingGap: 0
+      remainingGap: 0,
+      accountsUsed: []
     };
   }
 
+  const activeOrder = resolveCashflowBufferOrder(bufferOrder);
   let needed = deficitAmount;
-  let nonRegWithdrawn = 0;
-  let tfsaWithdrawn = 0;
-  let rrspWithdrawn = 0;
-  let rrspWithdrawalTax = 0;
+  let pNonRegWithdrawn = 0;
+  let sNonRegWithdrawn = 0;
+  let pTfsaWithdrawn = 0;
+  let sTfsaWithdrawn = 0;
+  let pRrspWithdrawn = 0;
+  let sRrspWithdrawn = 0;
+  let pRrspTax = 0;
+  let sRrspTax = 0;
+  const accountsUsed: CashflowBufferAccount[] = [];
 
-  // 1. Draw from Primary & Spouse Non-Registered savings first (most liquid, lowest tax disruption)
-  const totalNonReg = balances.pNonReg + (isCouple ? balances.sNonReg : 0);
-  if (needed > 0 && totalNonReg > 0) {
-    const draw = Math.min(needed, totalNonReg);
-    const pRatio = balances.pNonReg / totalNonReg;
-    const pDraw = draw * pRatio;
-    const sDraw = draw - pDraw;
+  for (const account of activeOrder) {
+    if (needed <= 1) break;
 
-    if (balances.customAccountsState && balances.customAccountsState.length > 0 && balances.pNonReg > 0) {
-      const customScale = Math.max(0, 1 - pDraw / balances.pNonReg);
-      balances.customAccountsState.forEach((acc) => {
-        acc.balance *= customScale;
-      });
+    if (account === 'nonReg') {
+      const totalNonReg = Math.max(0, balances.pNonReg) + (isCouple ? Math.max(0, balances.sNonReg) : 0);
+      if (totalNonReg > 0) {
+        const draw = Math.min(needed, totalNonReg);
+        const pRatio = balances.pNonReg > 0 ? balances.pNonReg / totalNonReg : 0;
+        const pDraw = Math.min(balances.pNonReg, draw * pRatio);
+        const sDraw = isCouple ? Math.min(balances.sNonReg, Math.max(0, draw - pDraw)) : 0;
+        const actualDraw = pDraw + sDraw;
+
+        if (balances.customAccountsState && balances.customAccountsState.length > 0 && balances.pNonReg > 0 && pDraw > 0) {
+          const customScale = Math.max(0, 1 - pDraw / balances.pNonReg);
+          balances.customAccountsState.forEach((acc) => {
+            acc.balance = Math.max(0, acc.balance * customScale);
+          });
+        }
+
+        balances.pNonReg = Math.max(0, balances.pNonReg - pDraw);
+        balances.sNonReg = Math.max(0, balances.sNonReg - sDraw);
+        pNonRegWithdrawn += pDraw;
+        sNonRegWithdrawn += sDraw;
+        needed = Math.max(0, needed - actualDraw);
+        if (actualDraw > 0) accountsUsed.push('nonReg');
+      }
+    } else if (account === 'tfsa') {
+      const totalTfsa = Math.max(0, balances.pTfsa) + (isCouple ? Math.max(0, balances.sTfsa) : 0);
+      if (totalTfsa > 0) {
+        const draw = Math.min(needed, totalTfsa);
+        const pRatio = balances.pTfsa > 0 ? balances.pTfsa / totalTfsa : 0;
+        const pDraw = Math.min(balances.pTfsa, draw * pRatio);
+        const sDraw = isCouple ? Math.min(balances.sTfsa, Math.max(0, draw - pDraw)) : 0;
+        const actualDraw = pDraw + sDraw;
+
+        balances.pTfsa = Math.max(0, balances.pTfsa - pDraw);
+        balances.sTfsa = Math.max(0, balances.sTfsa - sDraw);
+        pTfsaWithdrawn += pDraw;
+        sTfsaWithdrawn += sDraw;
+        needed = Math.max(0, needed - actualDraw);
+        if (actualDraw > 0) accountsUsed.push('tfsa');
+      }
+    } else if (account === 'rrsp') {
+      const totalRrsp = Math.max(0, balances.pRrsp) + (isCouple ? Math.max(0, balances.sRrsp) : 0);
+      if (totalRrsp > 0) {
+        const pBaseTaxObj = calculateCanadianTax(existingPrimaryTaxable, province, age, 0);
+        const sAgeVal = spouseAge ?? age;
+        const sBaseTaxObj = isCouple ? calculateCanadianTax(existingSpouseTaxable, province, sAgeVal, 0) : { totalTax: 0, marginalRate: 0 };
+
+        // Iterative 3-pass gross-up solver so net after-tax RRSP proceeds match `needed` accurately across CRA tax brackets
+        const pRatio = balances.pRrsp > 0 ? balances.pRrsp / totalRrsp : 0;
+        const blendedMarginal = Math.min(
+          0.535,
+          Math.max(0.15, (pBaseTaxObj.marginalRate || 0.3) * pRatio + (sBaseTaxObj.marginalRate || 0.25) * (1 - pRatio))
+        );
+        let grossGuess = Math.min(totalRrsp, needed / Math.max(0.45, 1 - blendedMarginal));
+
+        for (let iter = 0; iter < 3; iter++) {
+          const pTry = Math.min(balances.pRrsp, grossGuess * pRatio);
+          const sTry = isCouple ? Math.min(balances.sRrsp, Math.max(0, grossGuess - pTry)) : 0;
+          const pTaxDelta = Math.max(
+            0,
+            calculateCanadianTax(existingPrimaryTaxable + pTry, province, age, 0).totalTax - pBaseTaxObj.totalTax
+          );
+          const sTaxDelta = isCouple && sTry > 0
+            ? Math.max(0, calculateCanadianTax(existingSpouseTaxable + sTry, province, sAgeVal, 0).totalTax - sBaseTaxObj.totalTax)
+            : 0;
+          const netProceeds = Math.max(0, pTry + sTry - pTaxDelta - sTaxDelta);
+          const diff = needed - netProceeds;
+          if (Math.abs(diff) <= 5 || grossGuess >= totalRrsp - 1) break;
+          const effRate = grossGuess > 0 ? (pTaxDelta + sTaxDelta) / grossGuess : blendedMarginal;
+          grossGuess = Math.min(totalRrsp, Math.max(0, grossGuess + diff / Math.max(0.42, 1 - effRate)));
+        }
+
+        const pDraw = Math.min(balances.pRrsp, grossGuess * pRatio);
+        const sDraw = isCouple ? Math.min(balances.sRrsp, Math.max(0, grossGuess - pDraw)) : 0;
+        const actualGross = pDraw + sDraw;
+
+        balances.pRrsp = Math.max(0, balances.pRrsp - pDraw);
+        balances.sRrsp = Math.max(0, balances.sRrsp - sDraw);
+
+        const pTaxAdded = pDraw > 0
+          ? Math.max(0, calculateCanadianTax(existingPrimaryTaxable + pDraw, province, age, 0).totalTax - pBaseTaxObj.totalTax)
+          : 0;
+        const sTaxAdded = isCouple && sDraw > 0
+          ? Math.max(0, calculateCanadianTax(existingSpouseTaxable + sDraw, province, sAgeVal, 0).totalTax - sBaseTaxObj.totalTax)
+          : 0;
+
+        const netFromRrsp = Math.max(0, actualGross - pTaxAdded - sTaxAdded);
+        pRrspWithdrawn += pDraw;
+        sRrspWithdrawn += sDraw;
+        pRrspTax += pTaxAdded;
+        sRrspTax += sTaxAdded;
+        needed = Math.max(0, needed - netFromRrsp);
+        if (actualGross > 0) accountsUsed.push('rrsp');
+      }
     }
-
-    balances.pNonReg = Math.max(0, balances.pNonReg - pDraw);
-    balances.sNonReg = Math.max(0, balances.sNonReg - sDraw);
-    nonRegWithdrawn = draw;
-    needed -= draw;
   }
 
-  // 2. Draw from TFSA emergency buffer (100% tax-free, regains contribution room next Jan 1)
-  const totalTfsa = balances.pTfsa + (isCouple ? balances.sTfsa : 0);
-  if (needed > 0 && totalTfsa > 0) {
-    const draw = Math.min(needed, totalTfsa);
-    const pRatio = balances.pTfsa / totalTfsa;
-    const pDraw = draw * pRatio;
-    const sDraw = draw - pDraw;
-    balances.pTfsa = Math.max(0, balances.pTfsa - pDraw);
-    balances.sTfsa = Math.max(0, balances.sTfsa - sDraw);
-    tfsaWithdrawn = draw;
-    needed -= draw;
-  }
-
-  // 3. Last resort: Early RRSP withdrawal (taxable under CRA rules)
-  const totalRrsp = balances.pRrsp + (isCouple ? balances.sRrsp : 0);
-  if (needed > 0 && totalRrsp > 0) {
-    const baseTax = calculateCanadianTax(existingPrimaryTaxable, province, age, 0);
-    const estMarginal = Math.min(0.5, Math.max(0.2, baseTax.marginalRate || 0.3));
-    const grossTarget = needed / Math.max(0.45, 1 - estMarginal);
-    const grossDraw = Math.min(totalRrsp, grossTarget);
-
-    const pRatio = balances.pRrsp / totalRrsp;
-    const pDraw = grossDraw * pRatio;
-    const sDraw = grossDraw - pDraw;
-    balances.pRrsp = Math.max(0, balances.pRrsp - pDraw);
-    balances.sRrsp = Math.max(0, balances.sRrsp - sDraw);
-
-    const taxAfter = calculateCanadianTax(existingPrimaryTaxable + grossDraw, province, age, 0).totalTax;
-    const addedTax = Math.max(0, taxAfter - baseTax.totalTax);
-    const netFromRrsp = Math.max(0, grossDraw - addedTax);
-
-    rrspWithdrawn = grossDraw;
-    rrspWithdrawalTax = addedTax;
-    needed = Math.max(0, needed - netFromRrsp);
-  }
+  const nonRegWithdrawn = pNonRegWithdrawn + sNonRegWithdrawn;
+  const tfsaWithdrawn = pTfsaWithdrawn + sTfsaWithdrawn;
+  const rrspWithdrawn = pRrspWithdrawn + sRrspWithdrawn;
+  const rrspWithdrawalTax = pRrspTax + sRrspTax;
 
   return {
     nonRegWithdrawn,
     tfsaWithdrawn,
     rrspWithdrawn,
+    pNonRegWithdrawn,
+    sNonRegWithdrawn,
+    pTfsaWithdrawn,
+    sTfsaWithdrawn,
+    pRrspWithdrawn,
+    sRrspWithdrawn,
     rrspWithdrawalTax,
-    totalFunded: deficitAmount - needed,
-    remainingGap: needed
+    pRrspTax,
+    sRrspTax,
+    totalFunded: Math.max(0, deficitAmount - needed),
+    remainingGap: needed,
+    accountsUsed
   };
+}
+
+/**
+ * Generates concise audit notes when buffer accounts are depleted to cover a cash flow shortfall.
+ */
+export function formatCashflowBufferDrawNotes(
+  age: number,
+  deficitDraw: LiquidDeficitDrawResult,
+  isRetired: boolean,
+  bufferOrder?: CashflowBufferAccount[]
+): string[] {
+  const notes: string[] = [];
+  const sources: string[] = [];
+  if (deficitDraw.nonRegWithdrawn > 1) {
+    sources.push(`Non-Reg $${Math.round(deficitDraw.nonRegWithdrawn).toLocaleString()}`);
+  }
+  if (deficitDraw.tfsaWithdrawn > 1) {
+    sources.push(`TFSA $${Math.round(deficitDraw.tfsaWithdrawn).toLocaleString()}`);
+  }
+  if (deficitDraw.rrspWithdrawn > 1) {
+    sources.push(
+      `${age >= 72 ? 'RRIF' : 'RRSP'} $${Math.round(deficitDraw.rrspWithdrawn).toLocaleString()}${
+        deficitDraw.rrspWithdrawalTax > 1
+          ? ` (+$${Math.round(deficitDraw.rrspWithdrawalTax).toLocaleString()} CRA tax)`
+          : ''
+      }`
+    );
+  }
+
+  if (sources.length > 0) {
+    const phaseLabel = isRetired ? 'Retirement Shortfall Buffer Draw' : 'Early Account Depletion (Cash Flow Deficit)';
+    notes.push(
+      `⚠️ ${phaseLabel} (Age ${age}): Depleted ${sources.join(' → ')} to fund $${Math.round(deficitDraw.totalFunded).toLocaleString()} cash flow shortfall.`
+    );
+  }
+
+  if (deficitDraw.remainingGap > 100) {
+    const activeOrder = resolveCashflowBufferOrder(bufferOrder);
+    const bufferDesc = activeOrder.length > 0
+      ? activeOrder.map(getBufferAccountLabel).join(' → ')
+      : 'no buffer accounts selected';
+    notes.push(
+      `🚨 Unfunded Cash Flow Shortfall (Age ${age}): $${Math.round(deficitDraw.remainingGap).toLocaleString()} remains unpaid after exhausting selected buffers (${bufferDesc}).`
+    );
+  }
+
+  return notes;
 }
 
 /**

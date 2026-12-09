@@ -40,6 +40,8 @@ import {
   evaluateLifeEventsForYear,
   fundLiquidCashDeficit,
   formatLifeEventYearNotes,
+  formatCashflowBufferDrawNotes,
+  resolveCashflowBufferOrder,
   LiquidDeficitDrawResult
 } from './engine/calculateLifeEvents';
 
@@ -307,6 +309,20 @@ export function runRetirementSimulation(
   let totalLifeEventInflows = 0;
   let totalLifeEventOutflows = 0;
 
+  // Cash flow stress & early account depletion tracking
+  const bufferOrder = resolveCashflowBufferOrder(inputs.cashflowDeficitBufferOrder);
+  let earlyDepletionStartAge: number | null = null;
+  let earlyDepletionStartYear: number | null = null;
+  let earlyDepletionYearsCount = 0;
+  let totalEarlyDepletionDrawn = 0;
+  let earlyDepletionNonRegTotal = 0;
+  let earlyDepletionTfsaTotal = 0;
+  let earlyDepletionRrspTotal = 0;
+  let firstUnfundedCashflowAge: number | null = null;
+  let unfundedCashflowYearsCount = 0;
+  let retirementShortfallYearsCount = 0;
+  let totalUnfundedCashflowGap = 0;
+
   // 4. Primary Multi-Year Simulation Loop
   for (let i = 0; i < totalYears; i++) {
     const age = currentAge + i;
@@ -462,20 +478,27 @@ export function runRetirementSimulation(
     );
     let surplusSavedThisYear = sweepResult.surplusSaved;
 
-    // Fund any remaining pre-retirement cash shock shortfall from liquid reserves (Non-Reg -> TFSA -> RRSP)
+    // Fund ANY pre-retirement cash flow shortfall by cascading through user-selected buffer accounts
     let preRetDeficitDraw: LiquidDeficitDrawResult | undefined;
-    if (!isPrimaryRetired && sweepResult.unfundedDeficit > 1 && lifeEventsResult.hasEvents) {
+    if (!isPrimaryRetired && sweepResult.unfundedDeficit > 1) {
       preRetDeficitDraw = fundLiquidCashDeficit(
         sweepResult.unfundedDeficit,
         balances,
         isCouple,
         province,
         age,
-        contributionResult.pTaxable
+        contributionResult.pTaxable,
+        bufferOrder,
+        contributionResult.sTaxable,
+        spouseAge
       );
-      if (preRetDeficitDraw.rrspWithdrawn > 0) {
-        contributionResult.pTaxable += preRetDeficitDraw.rrspWithdrawn;
-        contributionResult.pTaxPaid += preRetDeficitDraw.rrspWithdrawalTax;
+      if (preRetDeficitDraw.pRrspWithdrawn > 0) {
+        contributionResult.pTaxable += preRetDeficitDraw.pRrspWithdrawn;
+        contributionResult.pTaxPaid += preRetDeficitDraw.pRrspTax;
+      }
+      if (isCouple && preRetDeficitDraw.sRrspWithdrawn > 0) {
+        contributionResult.sTaxable += preRetDeficitDraw.sRrspWithdrawn;
+        contributionResult.sTaxPaid += preRetDeficitDraw.sRrspTax;
       }
     }
 
@@ -483,6 +506,13 @@ export function runRetirementSimulation(
       yearNotes.push(
         ...formatLifeEventYearNotes(age, lifeEventsResult, totalIncomeLostThisYear, preRetDeficitDraw)
       );
+      if (preRetDeficitDraw && preRetDeficitDraw.remainingGap > 100) {
+        yearNotes.push(
+          ...formatCashflowBufferDrawNotes(age, { ...preRetDeficitDraw, nonRegWithdrawn: 0, tfsaWithdrawn: 0, rrspWithdrawn: 0 }, false, bufferOrder)
+        );
+      }
+    } else if (preRetDeficitDraw && (preRetDeficitDraw.totalFunded > 1 || preRetDeficitDraw.remainingGap > 100)) {
+      yearNotes.push(...formatCashflowBufferDrawNotes(age, preRetDeficitDraw, false, bufferOrder));
     }
 
     // Sub-Routine 6: Investment Returns, Yield Drag, GIC Maturity & Stress Testing
@@ -511,14 +541,15 @@ export function runRetirementSimulation(
 
     // Decumulation & Retirement Cashflow variables
     let pensions: GovernmentPensionsResult = { pCppIncome: 0, sCppIncome: 0, pGrossOas: 0, sGrossOas: 0 };
-    let pRrspWithdrawal = preRetDeficitDraw?.rrspWithdrawn ?? 0;
-    let sRrspWithdrawal = 0;
+    let pRrspWithdrawal = preRetDeficitDraw?.pRrspWithdrawn ?? 0;
+    let sRrspWithdrawal = preRetDeficitDraw?.sRrspWithdrawn ?? 0;
     let pRrifWithdrawal = 0;
     let sRrifWithdrawal = 0;
-    let pTfsaWithdrawal = preRetDeficitDraw?.tfsaWithdrawn ?? 0;
-    let sTfsaWithdrawal = 0;
-    let pNonRegWithdrawal = preRetDeficitDraw?.nonRegWithdrawn ?? 0;
-    let sNonRegWithdrawal = 0;
+    let pTfsaWithdrawal = preRetDeficitDraw?.pTfsaWithdrawn ?? 0;
+    let sTfsaWithdrawal = preRetDeficitDraw?.sTfsaWithdrawn ?? 0;
+    let pNonRegWithdrawal = preRetDeficitDraw?.pNonRegWithdrawn ?? 0;
+    let sNonRegWithdrawal = preRetDeficitDraw?.sNonRegWithdrawn ?? 0;
+    let retDeficitDraw: LiquidDeficitDrawResult | undefined;
     const isPrimaryRrif = age >= 72;
     const isSpouseRrif = Boolean(isCouple && spouse && spouseAge !== undefined && spouseAge >= 72);
     let isRrifMandatory = Boolean(isPrimaryRrif || isSpouseRrif);
@@ -635,6 +666,53 @@ export function runRetirementSimulation(
         taxCashflowResult.netSpendableCashflow + spouseWorkingAfterTax + netRetirementLifeEventCash
       );
       cashflowGap = Math.max(0, totalOutflows - netAvailableForOutflows);
+
+      // If retirement cashflow still has a shortfall after primary drawdown strategy,
+      // cascade through user-selected buffer accounts to cover the gap before declaring shortfall
+      if (cashflowGap > 1) {
+        retDeficitDraw = fundLiquidCashDeficit(
+          cashflowGap,
+          balances,
+          isCouple,
+          province,
+          age,
+          pTaxable,
+          bufferOrder,
+          sTaxable,
+          spouseAge
+        );
+
+        pNonRegWithdrawal += retDeficitDraw.pNonRegWithdrawn;
+        sNonRegWithdrawal += retDeficitDraw.sNonRegWithdrawn;
+        pTfsaWithdrawal += retDeficitDraw.pTfsaWithdrawn;
+        sTfsaWithdrawal += retDeficitDraw.sTfsaWithdrawn;
+
+        if (isPrimaryRrif) {
+          pRrifWithdrawal += retDeficitDraw.pRrspWithdrawn;
+        } else {
+          pRrspWithdrawal += retDeficitDraw.pRrspWithdrawn;
+        }
+        if (isSpouseRrif) {
+          sRrifWithdrawal += retDeficitDraw.sRrspWithdrawn;
+        } else {
+          sRrspWithdrawal += retDeficitDraw.sRrspWithdrawn;
+        }
+
+        if (retDeficitDraw.pRrspWithdrawn > 0) {
+          pTaxable += retDeficitDraw.pRrspWithdrawn;
+          pTaxPaid += retDeficitDraw.pRrspTax;
+        }
+        if (isCouple && retDeficitDraw.sRrspWithdrawn > 0) {
+          sTaxable += retDeficitDraw.sRrspWithdrawn;
+          sTaxPaid += retDeficitDraw.sRrspTax;
+        }
+
+        cashflowGap = retDeficitDraw.remainingGap;
+        if (retDeficitDraw.totalFunded > 100 || retDeficitDraw.remainingGap > 100) {
+          yearNotes.push(...formatCashflowBufferDrawNotes(age, retDeficitDraw, true, bufferOrder));
+        }
+      }
+
       lifetimeOasReceived += pNetOas + sNetOas;
       yearNotes.push(...taxCashflowResult.notes);
 
@@ -692,28 +770,32 @@ export function runRetirementSimulation(
         sTargetCeiling = Math.max(25000 * inflationFactor, (isCouple && spouse ? balances.sRrsp : 0) / sYearsRemaining);
       }
 
-      // Primary RRSP Meltdown Draw
+      // Primary RRSP Meltdown Draw (additive to any cashflow deficit buffer draw)
+      let pMeltdownDraw = 0;
       if (balances.pRrsp > 0) {
         const pEarned = contributionResult.pYearIncome;
         const pRoom = meltdownTarget === 'even_meltdown' ? pTargetCeiling : Math.max(0, pTargetCeiling - pEarned);
         const pMinSlice = balances.pRrsp / yearsRemaining;
         const pTargetDraw = Math.max(pRoom, pMinSlice);
-        pRrspWithdrawal = Math.min(balances.pRrsp, pTargetDraw);
-        balances.pRrsp -= pRrspWithdrawal;
+        pMeltdownDraw = Math.min(balances.pRrsp, pTargetDraw);
+        balances.pRrsp -= pMeltdownDraw;
+        pRrspWithdrawal += pMeltdownDraw;
       }
 
       // Spouse RRSP Meltdown Draw
+      let sMeltdownDraw = 0;
       if (isCouple && spouse && spouseAge !== undefined && spouseAge < 72 && balances.sRrsp > 0) {
         const sEarned = contributionResult.sYearIncome;
         const sRoom = meltdownTarget === 'even_meltdown' ? sTargetCeiling : Math.max(0, sTargetCeiling - sEarned);
         const sMinSlice = balances.sRrsp / sYearsRemaining;
         const sTargetDraw = Math.max(sRoom, sMinSlice);
-        sRrspWithdrawal = Math.min(balances.sRrsp, sTargetDraw);
-        balances.sRrsp -= sRrspWithdrawal;
+        sMeltdownDraw = Math.min(balances.sRrsp, sTargetDraw);
+        balances.sRrsp -= sMeltdownDraw;
+        sRrspWithdrawal += sMeltdownDraw;
       }
 
-      // Recalculate Canadian Taxes on Total Taxable (employment + RRSP withdrawal)
-      const pNewTaxable = pTaxable + pRrspWithdrawal;
+      // Recalculate Canadian Taxes on Total Taxable (existing taxable + meltdown RRSP withdrawal)
+      const pNewTaxable = pTaxable + pMeltdownDraw;
       const pNewTax = calculateCanadianTax(pNewTaxable, province, age).totalTax;
       const additionalPTax = Math.max(0, pNewTax - pTaxPaid);
       pTaxable = pNewTaxable;
@@ -721,16 +803,16 @@ export function runRetirementSimulation(
 
       let additionalSTax = 0;
       if (isCouple && spouse && spouseAge !== undefined) {
-        const sNewTaxable = sTaxable + sRrspWithdrawal;
+        const sNewTaxable = sTaxable + sMeltdownDraw;
         const sNewTax = calculateCanadianTax(sNewTaxable, province, spouseAge).totalTax;
         additionalSTax = Math.max(0, sNewTax - sTaxPaid);
         sTaxable = sNewTaxable;
         sTaxPaid = sNewTax;
       }
 
-      // Net after-tax proceeds from RRSP withdrawal
-      const pNetProceeds = Math.max(0, pRrspWithdrawal - additionalPTax);
-      const sNetProceeds = Math.max(0, sRrspWithdrawal - additionalSTax);
+      // Net after-tax proceeds from RRSP meltdown withdrawal
+      const pNetProceeds = Math.max(0, pMeltdownDraw - additionalPTax);
+      const sNetProceeds = Math.max(0, sMeltdownDraw - additionalSTax);
       const totalNetSurplus = pNetProceeds + sNetProceeds;
 
       // Reinvest into TFSA (up to available room) and Non-Registered account
@@ -753,14 +835,16 @@ export function runRetirementSimulation(
 
       surplusReinvestedThisYear = totalNetSurplus;
 
-      const totalWithdrawal = pRrspWithdrawal + sRrspWithdrawal;
+      const totalWithdrawal = pMeltdownDraw + sMeltdownDraw;
       const totalTaxPaidOnDraw = additionalPTax + additionalSTax;
       const totalNonRegAdded = pNonRegReinvest + sNonRegReinvest;
       const totalTfsaAdded = pTfsaReinvest + sTfsaReinvest;
 
-      yearNotes.push(
-        `Strategic RRSP Meltdown (Age ${age}): Withdrew $${Math.round(totalWithdrawal).toLocaleString()} from RRSP ($${Math.round(totalTaxPaidOnDraw).toLocaleString()} tax paid). Reinvested after-tax net $${Math.round(totalNetSurplus).toLocaleString()} directly into Non-Registered ($${Math.round(totalNonRegAdded).toLocaleString()})${totalTfsaAdded > 0 ? ` and TFSA ($${Math.round(totalTfsaAdded).toLocaleString()})` : ''} to continue compounding.`
-      );
+      if (totalWithdrawal > 1) {
+        yearNotes.push(
+          `Strategic RRSP Meltdown (Age ${age}): Withdrew $${Math.round(totalWithdrawal).toLocaleString()} from RRSP ($${Math.round(totalTaxPaidOnDraw).toLocaleString()} tax paid). Reinvested after-tax net $${Math.round(totalNetSurplus).toLocaleString()} directly into Non-Registered ($${Math.round(totalNonRegAdded).toLocaleString()})${totalTfsaAdded > 0 ? ` and TFSA ($${Math.round(totalTfsaAdded).toLocaleString()})` : ''} to continue compounding.`
+        );
+      }
     }
 
     const totalTaxPaid = pTaxPaid + sTaxPaid;
@@ -785,9 +869,52 @@ export function runRetirementSimulation(
       debtAtRetirement = debtResult.totalRemainingBalance;
     }
 
-    if (isRetired && currentTotalNetWorth <= 0 && depletionAge === null && age > retirementAge) {
+    const activeDeficitDraw = isRetired ? retDeficitDraw : preRetDeficitDraw;
+    const deficitBufferNonReg = activeDeficitDraw?.nonRegWithdrawn ?? 0;
+    const deficitBufferTfsa = activeDeficitDraw?.tfsaWithdrawn ?? 0;
+    const deficitBufferRrsp = activeDeficitDraw?.rrspWithdrawn ?? 0;
+    const deficitBufferRrspTax = activeDeficitDraw?.rrspWithdrawalTax ?? 0;
+    const deficitBufferDrawTotal = deficitBufferNonReg + deficitBufferTfsa + deficitBufferRrsp;
+    const isEarlyDepletionYear = Boolean(!isRetired && deficitBufferDrawTotal > 1);
+
+    if (isEarlyDepletionYear) {
+      if (earlyDepletionStartAge === null) {
+        earlyDepletionStartAge = age;
+        earlyDepletionStartYear = yearNumber;
+      }
+      earlyDepletionYearsCount++;
+      totalEarlyDepletionDrawn += deficitBufferDrawTotal;
+      earlyDepletionNonRegTotal += deficitBufferNonReg;
+      earlyDepletionTfsaTotal += deficitBufferTfsa;
+      earlyDepletionRrspTotal += deficitBufferRrsp;
+    }
+
+    if (cashflowGap > 100) {
+      if (firstUnfundedCashflowAge === null) {
+        firstUnfundedCashflowAge = age;
+      }
+      unfundedCashflowYearsCount++;
+      totalUnfundedCashflowGap += cashflowGap;
+      if (isRetired) {
+        retirementShortfallYearsCount++;
+      }
+    }
+
+    // Liquid solvency check: retirement depletion triggers when liquid reserves fail to cover retirement expenses
+    // (unsold home equity cannot fund annual living outflows without selling)
+    if (
+      isRetired &&
+      depletionAge === null &&
+      (cashflowGap > 100 || (currentLiquidPortfolio <= 0 && currentTotalNetWorth <= 0 && age > retirementAge))
+    ) {
       depletionAge = age;
-      yearNotes.push(`Age ${age}: Household portfolio and assets depleted. Shortfall starts.`);
+      if (cashflowGap > 100) {
+        yearNotes.push(
+          `🚨 Age ${age}: Liquid accounts depleted — $${Math.round(cashflowGap).toLocaleString()} retirement cash flow shortfall begins${housingResult.userRealEstateShare > 0 ? ' (unsold home equity is illiquid)' : ''}.`
+        );
+      } else {
+        yearNotes.push(`Age ${age}: Household portfolio and assets depleted. Shortfall starts.`);
+      }
     }
 
     if (age === 71 && (balances.pRrsp > 0 || (isCouple && spouse && balances.sRrsp > 0))) {
@@ -918,17 +1045,34 @@ export function runRetirementSimulation(
       lifeEventInflow: Math.round(lifeEventsResult.totalInflowNominal),
       lifeEventOutflow: Math.round(lifeEventsResult.outflowNominal),
       lifeEventIncomeImpact: totalIncomeLostThisYear > 0 ? -Math.round(totalIncomeLostThisYear) : 0,
-      lifeEventNames: lifeEventsResult.eventNames.length > 0 ? lifeEventsResult.eventNames : undefined
+      lifeEventNames: lifeEventsResult.eventNames.length > 0 ? lifeEventsResult.eventNames : undefined,
+      deficitBufferDrawTotal: Math.round(deficitBufferDrawTotal),
+      deficitBufferNonReg: Math.round(deficitBufferNonReg),
+      deficitBufferTfsa: Math.round(deficitBufferTfsa),
+      deficitBufferRrsp: Math.round(deficitBufferRrsp),
+      deficitBufferRrspTax: Math.round(deficitBufferRrspTax),
+      isEarlyDepletionYear
     });
   }
 
   const finalYear = yearlyResults[yearlyResults.length - 1];
   const netWorthAtLifeExpectancy = finalYear ? finalYear.totalNetWorth : 0;
-  const isFullyFunded = depletionAge === null && netWorthAtLifeExpectancy >= 0;
 
   const totalYearsInRetirement = Math.max(1, lifeExpectancy - retirementAge + 1);
-  const yearsFunded = depletionAge !== null ? (depletionAge - retirementAge) : totalYearsInRetirement;
-  const readinessScore = Math.min(100, Math.max(0, Math.round((yearsFunded / totalYearsInRetirement) * 100)));
+  const yearsFunded = Math.max(0, totalYearsInRetirement - retirementShortfallYearsCount);
+  const isFullyFunded = depletionAge === null && unfundedCashflowYearsCount === 0 && netWorthAtLifeExpectancy >= 0;
+
+  let readinessScore = Math.min(100, Math.max(0, Math.round((yearsFunded / totalYearsInRetirement) * 100)));
+  if (unfundedCashflowYearsCount > 0 && readinessScore >= 100) {
+    // Pre-retirement unfunded cashflow shortfall prevents a false 100% readiness score
+    const preRetPenalty = Math.min(40, Math.max(5, unfundedCashflowYearsCount * 5));
+    readinessScore = Math.max(0, 100 - preRetPenalty);
+  }
+
+  const firstCashflowIssueAge =
+    earlyDepletionStartAge !== null && firstUnfundedCashflowAge !== null
+      ? Math.min(earlyDepletionStartAge, firstUnfundedCashflowAge)
+      : earlyDepletionStartAge ?? firstUnfundedCashflowAge;
 
   const additionalCurrentCount = housingParams.additionalProperties.filter((p) => p.timing === 'current').length;
   const additionalFutureCount = housingParams.additionalProperties.filter((p) => p.timing === 'future').length;
@@ -1040,7 +1184,20 @@ export function runRetirementSimulation(
     meltdownTargetStrategy: inputs.meltdownTargetStrategy ?? 'bracket1',
     lifeEventsCount: (inputs.lifeEvents || []).filter((e) => e.enabled).length,
     totalLifeEventInflows: Math.round(totalLifeEventInflows),
-    totalLifeEventOutflows: Math.round(totalLifeEventOutflows)
+    totalLifeEventOutflows: Math.round(totalLifeEventOutflows),
+    earlyDepletionStartAge,
+    earlyDepletionStartYear,
+    earlyDepletionYearsCount,
+    totalEarlyDepletionDrawn: Math.round(totalEarlyDepletionDrawn),
+    earlyDepletionByAccount: {
+      nonReg: Math.round(earlyDepletionNonRegTotal),
+      tfsa: Math.round(earlyDepletionTfsaTotal),
+      rrsp: Math.round(earlyDepletionRrspTotal)
+    },
+    firstCashflowIssueAge,
+    firstUnfundedCashflowAge,
+    unfundedCashflowYearsCount,
+    totalUnfundedCashflowGap: Math.round(totalUnfundedCashflowGap)
   };
 
   return { yearlyResults, summary };

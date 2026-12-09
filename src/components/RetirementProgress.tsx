@@ -160,11 +160,21 @@ const RetirementProgressComponent: React.FC<RetirementProgressProps> = (props) =
         strokeColor = '#f59e0b';
         strokeColorEnd = '#d97706';
       } else if (val < 100) {
-        statusLabel = 'Comfortable Track';
-        statusDesc = `Solvent through Age ${summary.portfolioDepletionAge || inputs.lifeExpectancy}`;
-        colorClass = 'text-sky-600 dark:text-sky-400';
-        strokeColor = '#0284c7';
-        strokeColorEnd = '#0ea5e9';
+        statusLabel = 'Shortfall Detected';
+        statusDesc = summary.portfolioDepletionAge
+          ? `Liquid accounts exhausted at Age ${summary.portfolioDepletionAge} (${summary.yearsFunded}/${summary.totalYearsInRetirement} ret. yrs funded)`
+          : summary.firstUnfundedCashflowAge
+          ? `Unfunded cash flow gap begins at Age ${summary.firstUnfundedCashflowAge}`
+          : `Solvent through Age ${inputs.lifeExpectancy}`;
+        colorClass = 'text-amber-600 dark:text-amber-400';
+        strokeColor = '#f59e0b';
+        strokeColorEnd = '#d97706';
+      } else if (summary.earlyDepletionStartAge !== undefined && summary.earlyDepletionStartAge !== null) {
+        statusLabel = 'Funded (Early Draw)';
+        statusDesc = `Retirement funded, but buffer accounts start depleting early at Age ${summary.earlyDepletionStartAge}`;
+        colorClass = 'text-amber-600 dark:text-amber-400';
+        strokeColor = '#10b981';
+        strokeColorEnd = '#f59e0b';
       }
 
       return {
@@ -650,13 +660,23 @@ const RetirementProgressComponent: React.FC<RetirementProgressProps> = (props) =
                   <p>
                     <strong className="text-slate-800 dark:text-slate-100">Blank Canvas Mode:</strong> Enter your financial profile or select a Canadian pre-filled persona to model CRA tax shelters (RRSP/TFSA/FHSA) and see your real-time readiness score.
                   </p>
+                ) : summary.isFullyFunded && summary.earlyDepletionStartAge !== undefined && summary.earlyDepletionStartAge !== null ? (
+                  <p>
+                    <strong className="text-amber-700 dark:text-amber-400">Early Buffer Depletion at Age {summary.earlyDepletionStartAge}:</strong> Your liquid accounts remain sufficient to fund retirement through Age {inputs.lifeExpectancy || 85}, but negative pre-retirement cash flow draws {formatCur(summary.totalEarlyDepletionDrawn || 0)} from your buffer accounts {Math.max(0, retirementAge - summary.earlyDepletionStartAge)} years ahead of plan. Review expenses or your buffer priority order in Strategy.
+                  </p>
                 ) : summary.isFullyFunded ? (
                   <p>
-                    <strong className="text-emerald-700 dark:text-emerald-400">Plan is 100% Fully Funded:</strong> Your current savings velocity and Canadian tax shelter compounding ensure zero asset depletion through age {inputs.lifeExpectancy || 85}. You can explore early retirement or strategic RRSP meltdown draws between age {retirementAge} and 71 to minimize clawbacks.
+                    <strong className="text-emerald-700 dark:text-emerald-400">Plan is 100% Fully Funded:</strong> Your current savings velocity and Canadian tax shelter compounding ensure zero liquid asset depletion through age {inputs.lifeExpectancy || 85}. You can explore early retirement or strategic RRSP meltdown draws between age {retirementAge} and 71 to minimize clawbacks.
                   </p>
                 ) : (
                   <p>
-                    <strong className="text-amber-700 dark:text-amber-400">Closing the Solvency Gap:</strong> Delaying CPP benefits toward Age 70 provides an inflation-indexed +8.4%/year actuarial boost (+42% maximum increase), or increasing monthly TFSA contributions by {formatCur(Math.max(50, pulse.monthlyGap))} will protect longevity.
+                    <strong className="text-rose-700 dark:text-rose-400">Liquid Cash Flow Shortfall Detected:</strong>{' '}
+                    {summary.portfolioDepletionAge
+                      ? `Liquid accounts are exhausted at Age ${summary.portfolioDepletionAge} (unsold home equity cannot pay living costs). `
+                      : summary.firstUnfundedCashflowAge
+                      ? `Selected buffer accounts run dry at Age ${summary.firstUnfundedCashflowAge}. `
+                      : ''}
+                    Delaying CPP toward Age 70 (+8.4%/yr), trimming living outflows, adjusting your buffer account order, or boosting savings by {formatCur(Math.max(50, pulse.monthlyGap))}/mo will restore full solvency.
                   </p>
                 )}
               </div>

@@ -511,6 +511,38 @@ export function evaluateSimulationMilestones(
     });
   }
 
+  // 12. Cash Flow Stress: First Early Account Depletion & First Unfunded Cash Flow Shortfall
+  const firstEarlyDepletionRow = yearlyResults.find((r) => Boolean(r.isEarlyDepletionYear));
+  if (firstEarlyDepletionRow) {
+    firstEarlyDepletionRow.milestoneBadges = firstEarlyDepletionRow.milestoneBadges || [];
+    const drawAmt = firstEarlyDepletionRow.deficitBufferDrawTotal || 0;
+    firstEarlyDepletionRow.milestoneBadges.unshift({
+      id: 'early_depletion_start',
+      label: `Early Account Depletion Begins (Age ${firstEarlyDepletionRow.age})`,
+      shortLabel: '⚠️ Early Depletion',
+      type: 'cashflow_stress',
+      icon: 'alert-triangle',
+      color: 'amber',
+      description: `Cash flow turned negative before planned retirement (Age ${retirementAge}), forcing early drawdown from buffer accounts`,
+      metricsSummary: `Year Draw: $${Math.round(drawAmt).toLocaleString()}`
+    });
+  }
+
+  const firstUnfundedRow = yearlyResults.find((r) => (r.cashflowGap || 0) > 100);
+  if (firstUnfundedRow) {
+    firstUnfundedRow.milestoneBadges = firstUnfundedRow.milestoneBadges || [];
+    firstUnfundedRow.milestoneBadges.unshift({
+      id: 'cashflow_shortfall_start',
+      label: `Unfunded Cash Flow Shortfall (Age ${firstUnfundedRow.age})`,
+      shortLabel: '🚨 Cash Shortfall',
+      type: 'cashflow_stress',
+      icon: 'alert-triangle',
+      color: 'rose',
+      description: 'Selected buffer accounts were exhausted and annual expenses exceeded available liquid cash inflows',
+      metricsSummary: `Shortfall: -$${Math.round(firstUnfundedRow.cashflowGap).toLocaleString()}`
+    });
+  }
+
   return {
     crossoverAge,
     crossoverYear,

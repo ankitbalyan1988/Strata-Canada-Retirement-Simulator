@@ -169,10 +169,10 @@ export function calculateDecumulationForYear(
         const totalNonReg = balances.pNonReg + balances.sNonReg;
         if (totalNonReg > 0) {
           const draw = Math.min(totalNonReg, neededFromPortfolio);
-          const pDraw = Math.min(balances.pNonReg, draw / 2);
+          const pDraw = (balances.pNonReg / totalNonReg) * draw;
+          const sDraw = draw - pDraw;
           pNonRegWithdrawal += pDraw;
           balances.pNonReg -= pDraw;
-          const sDraw = Math.min(balances.sNonReg, draw / 2);
           sNonRegWithdrawal += sDraw;
           balances.sNonReg -= sDraw;
           neededFromPortfolio -= draw;
@@ -184,10 +184,10 @@ export function calculateDecumulationForYear(
     const totalNonReg = balances.pNonReg + balances.sNonReg;
     if (totalNonReg > 0 && rem > 0) {
       const draw = Math.min(totalNonReg, rem);
-      const pDraw = Math.min(balances.pNonReg, draw / 2);
+      const pDraw = (balances.pNonReg / totalNonReg) * draw;
+      const sDraw = draw - pDraw;
       pNonRegWithdrawal += pDraw;
       balances.pNonReg -= pDraw;
-      const sDraw = Math.min(balances.sNonReg, draw / 2);
       sNonRegWithdrawal += sDraw;
       balances.sNonReg -= sDraw;
       rem -= draw;
@@ -195,10 +195,10 @@ export function calculateDecumulationForYear(
     const totalTfsa = balances.pTfsa + balances.sTfsa;
     if (totalTfsa > 0 && rem > 0) {
       const draw = Math.min(totalTfsa, rem);
-      const pDraw = Math.min(balances.pTfsa, draw / 2);
+      const pDraw = (balances.pTfsa / totalTfsa) * draw;
+      const sDraw = draw - pDraw;
       pTfsaWithdrawal += pDraw;
       balances.pTfsa -= pDraw;
-      const sDraw = Math.min(balances.sTfsa, draw / 2);
       sTfsaWithdrawal += sDraw;
       balances.sTfsa -= sDraw;
       rem -= draw;
@@ -358,10 +358,10 @@ export function calculateDecumulationForYear(
     const totalTfsa = balances.pTfsa + balances.sTfsa;
     if (totalTfsa > 0 && neededFromPortfolio > 0) {
       const draw = Math.min(totalTfsa, neededFromPortfolio);
-      const pDraw = Math.min(balances.pTfsa, draw / 2);
+      const pDraw = (balances.pTfsa / totalTfsa) * draw;
+      const sDraw = draw - pDraw;
       pTfsaWithdrawal += pDraw;
       balances.pTfsa -= pDraw;
-      const sDraw = Math.min(balances.sTfsa, draw / 2);
       sTfsaWithdrawal += sDraw;
       balances.sTfsa -= sDraw;
       neededFromPortfolio -= draw;
@@ -370,10 +370,10 @@ export function calculateDecumulationForYear(
     const totalNonReg = balances.pNonReg + balances.sNonReg;
     if (totalNonReg > 0 && neededFromPortfolio > 0) {
       const draw = Math.min(totalNonReg, neededFromPortfolio);
-      const pDraw = Math.min(balances.pNonReg, draw / 2);
+      const pDraw = (balances.pNonReg / totalNonReg) * draw;
+      const sDraw = draw - pDraw;
       pNonRegWithdrawal += pDraw;
       balances.pNonReg -= pDraw;
-      const sDraw = Math.min(balances.sNonReg, draw / 2);
       sNonRegWithdrawal += sDraw;
       balances.sNonReg -= sDraw;
       neededFromPortfolio -= draw;

@@ -3,7 +3,7 @@ import type { Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import officeCrypto from 'officecrypto-tool';
 import dotenv from 'dotenv';
 
@@ -310,6 +310,321 @@ ${customQuestion ? `User's Specific Query on this Scenario: "${customQuestion}"`
       req.body?.customQuestion
     );
     return res.json({ narrative: fallback, source: 'actuarial_heuristic_fallback' });
+  }
+});
+
+function createNarrativeGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || !apiKey.trim()) {
+    return null;
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build'
+      }
+    }
+  });
+}
+
+function classifyGeminiRouteError(error: any): { status: number; code: string; message: string } {
+  const rawMessage = String(error?.message || '');
+  const rawStatus = Number(error?.status || error?.code || 0);
+
+  if (
+    rawStatus === 429 ||
+    rawMessage.includes('429') ||
+    rawMessage.includes('RESOURCE_EXHAUSTED') ||
+    rawMessage.toLowerCase().includes('quota')
+  ) {
+    return {
+      status: 429,
+      code: 'QUOTA_EXCEEDED',
+      message: 'AI narrative quota was temporarily reached. Please wait a moment and try again.'
+    };
+  }
+
+  if (
+    rawStatus === 401 ||
+    rawStatus === 403 ||
+    rawMessage.includes('API_KEY_INVALID') ||
+    rawMessage.includes('API key') ||
+    rawMessage.includes('PERMISSION_DENIED')
+  ) {
+    return {
+      status: 403,
+      code: 'AUTH_ERROR',
+      message:
+        'AI service credentials were rejected. Verify your GEMINI_API_KEY in Settings > Secrets and try again.'
+    };
+  }
+
+  if (rawStatus === 400 || rawMessage.includes('INVALID_ARGUMENT')) {
+    return {
+      status: 400,
+      code: 'INVALID_REQUEST',
+      message:
+        'The AI service could not process this request payload. Please refresh and try again.'
+    };
+  }
+
+  return {
+    status: 502,
+    code: 'UPSTREAM_ERROR',
+    message: 'Unable to reach the AI narrative service right now. Please try again in a moment.'
+  };
+}
+
+// API: Generate full plain-English executive narrative analysis for the user's retirement profile
+app.post('/api/profile-narrative', async (req: Request, res: Response) => {
+  try {
+    const { profileDigest } = req.body || {};
+    if (!profileDigest || typeof profileDigest !== 'object') {
+      return res.status(400).json({
+        error: 'A valid retirement profile digest is required.',
+        code: 'BAD_REQUEST'
+      });
+    }
+
+    const ai = createNarrativeGeminiClient();
+    if (!ai) {
+      return res.status(503).json({
+        error:
+          'AI narrative analysis is not configured yet. Please set GEMINI_API_KEY in Settings > Secrets.',
+        code: 'API_KEY_MISSING'
+      });
+    }
+
+    const systemInstruction = `You are a senior Canadian Certified Financial Planner (CFP) and retirement actuary writing a crystal-clear, plain-English executive briefing for a client inside Strata Canada.
+Your reader may NOT want to dig through every chart, ledger, or tax table — your briefing must tell them everything they truly need to know about their retirement profile in plain, direct, human language.
+
+STRICT GROUNDING RULES:
+- Use ONLY the exact numbers, ages, account balances, tax metrics, and milestones present in the provided JSON profile digest. Never fabricate figures, accounts, or assumptions.
+- Format currency cleanly (e.g., $588,000 or $2.21M) and cite exact ages when discussing events.
+- Distinguish clearly between liquid investable portfolio and illiquid home equity whenever home equity is a large share of net worth.
+- Explicitly highlight cash flow deficits, early account buffer depletion (which accounts get drawn down early and starting at what age), unfunded shortfalls, career disruptions, life events, OAS clawbacks, RRIF tax spikes, consumer debt drag, or savings rate gaps whenever present in the data.
+- Explain target retirement age vs. earliest sustainable retirement age (from retirementTiming) clearly so the client knows if they are ahead of schedule, on target, or need to delay/adjust.
+- Give concrete, Canadian-specific remediation actions (RRSP vs. TFSA room, delaying CPP/OAS up to age 70, adjusting cashflow buffer waterfall order, trimming discretionary retirement spend, RRSP meltdown before 71, accelerating debt payoff, or downsizing/releasing home equity) ranked by impact.
+- Write in plain English without dense actuarial jargon. Keep every section crisp, scannable, and directly useful.`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: `Analyze this Canadian retirement simulation profile and generate a complete plain-English narrative briefing:\n\n${JSON.stringify(profileDigest)}`,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        thinkingConfig: {
+          thinkingLevel: ThinkingLevel.LOW
+        },
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            headline: {
+              type: Type.STRING,
+              description: 'One punchy, plain-English executive sentence summarizing plan health and retirement outlook.'
+            },
+            healthStatus: {
+              type: Type.STRING,
+              enum: ['strong', 'caution', 'at_risk'],
+              description: 'strong if fully funded with zero early depletion/cashflow issues; caution if funded with early buffer depletion, high tax/clawback drag, or tight margins; at_risk if underfunded, unfunded cashflow gaps exist, or portfolio depletes before life expectancy.'
+            },
+            executiveSummary: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: '2 to 3 clear, readable plain-English paragraphs giving a complete overview of the profile so the user does not have to inspect every chart.'
+            },
+            retirementTimingAnalysis: {
+              type: Type.STRING,
+              description: 'Plain-English paragraph comparing target retirement age against earliest sustainable retirement age, Coast FIRE, and Crossover milestones.'
+            },
+            redFlags: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  severity: { type: Type.STRING, enum: ['critical', 'warning', 'watch'] },
+                  detail: { type: Type.STRING },
+                  impact: { type: Type.STRING }
+                },
+                required: ['title', 'severity', 'detail', 'impact']
+              },
+              description: 'List of 1 to 5 specific concerns/red flags affecting readiness, cashflow, early depletion, taxes, debt, or liquidity. If the plan is very strong, include 1-2 watch items (e.g., inflation/sequence risk or tax efficiency).'
+            },
+            strengths: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: '2 to 4 concrete strengths working in the user favor.'
+            },
+            actionPlan: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  priority: { type: Type.INTEGER },
+                  title: { type: Type.STRING },
+                  action: { type: Type.STRING },
+                  expectedImpact: { type: Type.STRING }
+                },
+                required: ['priority', 'title', 'action', 'expectedImpact']
+              },
+              description: '3 to 4 concrete, prioritized Canadian financial actions to close shortfalls or strengthen the plan.'
+            },
+            suggestedQuestions: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: '4 short, plain-English follow-up questions tailored to this specific profile that the user can click to ask.'
+            }
+          },
+          required: [
+            'headline',
+            'healthStatus',
+            'executiveSummary',
+            'retirementTimingAnalysis',
+            'redFlags',
+            'strengths',
+            'actionPlan',
+            'suggestedQuestions'
+          ]
+        }
+      }
+    });
+
+    const responseText = response.text;
+    if (!responseText) {
+      return res.status(502).json({
+        error: 'The AI service returned an empty narrative response. Please try again.',
+        code: 'EMPTY_RESPONSE'
+      });
+    }
+
+    const parsed = JSON.parse(responseText);
+    return res.json({
+      narrative: parsed,
+      model: 'gemini-4-hydrogen',
+      generatedAt: new Date().toISOString()
+    });
+  } catch (error: any) {
+    console.error('[POST /api/profile-narrative] Gemini error:', error?.message || error);
+    const classified = classifyGeminiRouteError(error);
+    return res.status(classified.status).json({
+      error: classified.message,
+      code: classified.code
+    });
+  }
+});
+
+// API: Multi-turn plain-English Q&A grounded in the user's live retirement profile digest
+app.post('/api/profile-narrative-qa', async (req: Request, res: Response) => {
+  try {
+    const { question, history, profileDigest } = req.body || {};
+    if (!question || typeof question !== 'string' || !question.trim()) {
+      return res.status(400).json({
+        error: 'Please enter a question about your retirement plan.',
+        code: 'BAD_REQUEST'
+      });
+    }
+    if (!profileDigest || typeof profileDigest !== 'object') {
+      return res.status(400).json({
+        error: 'Retirement profile context is missing.',
+        code: 'BAD_REQUEST'
+      });
+    }
+
+    const ai = createNarrativeGeminiClient();
+    if (!ai) {
+      return res.status(503).json({
+        error:
+          'AI Q&A is not configured yet. Please set GEMINI_API_KEY in Settings > Secrets.',
+        code: 'API_KEY_MISSING'
+      });
+    }
+
+    const sanitizedHistory = Array.isArray(history)
+      ? history
+          .filter(
+            (item: any) =>
+              item &&
+              (item.role === 'user' || item.role === 'model') &&
+              typeof item.text === 'string' &&
+              item.text.trim().length > 0
+          )
+          .slice(-10)
+      : [];
+
+    const systemInstruction = `You are Strata Canada's plain-English Canadian retirement advisor answering a user's direct question about their live financial simulation.
+
+STRICT RULES:
+- Base every number, age, balance, tax rate, and milestone strictly on the LIVE PROFILE CONTEXT JSON below. Never guess or invent figures not in the data.
+- If the user asks about a hypothetical tweak not directly simulated in the JSON, explain the directional impact clearly using their actual numbers and note which input tab/slider in Strata Canada they can adjust to verify the exact figure.
+- Write in clear, friendly, plain English (short paragraphs or crisp bullet points, no markdown headings, no jargon walls). Keep answers focused and easy to read (typically 80–220 words unless they ask for a detailed breakdown).
+- Distinguish Canadian account rules accurately (RRSP/RRIF mandatory conversion at 71/72, TFSA tax-free withdrawals with no OAS clawback impact, Non-Registered capital gains/dividends, CPP early reduction / age-70 deferral +42%, OAS deferral +36% and OAS recovery tax clawback, primary residence equity vs. liquid portfolio, cashflow deficit buffer waterfall).
+
+LIVE PROFILE CONTEXT JSON:
+${JSON.stringify(profileDigest)}`;
+
+    const contents = [
+      ...sanitizedHistory.map((turn: { role: 'user' | 'model'; text: string }) => ({
+        role: turn.role,
+        parts: [{ text: turn.text.trim() }]
+      })),
+      {
+        role: 'user',
+        parts: [{ text: question.trim() }]
+      }
+    ];
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        thinkingConfig: {
+          thinkingLevel: ThinkingLevel.LOW
+        },
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            answer: {
+              type: Type.STRING,
+              description: 'Clear, grounded plain-English answer directly addressing the user question with exact numbers from their profile.'
+            },
+            followUpQuestions: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: '2 short, relevant follow-up questions the user might want to ask next.'
+            }
+          },
+          required: ['answer', 'followUpQuestions']
+        }
+      }
+    });
+
+    const responseText = response.text;
+    if (!responseText) {
+      return res.status(502).json({
+        error: 'The AI advisor returned an empty answer. Please try asking again.',
+        code: 'EMPTY_RESPONSE'
+      });
+    }
+
+    const parsed = JSON.parse(responseText);
+    return res.json({
+      answer: typeof parsed.answer === 'string' ? parsed.answer : '',
+      followUpQuestions: Array.isArray(parsed.followUpQuestions)
+        ? parsed.followUpQuestions.slice(0, 3)
+        : [],
+      model: 'gemini-4-hydrogen'
+    });
+  } catch (error: any) {
+    console.error('[POST /api/profile-narrative-qa] Gemini error:', error?.message || error);
+    const classified = classifyGeminiRouteError(error);
+    return res.status(classified.status).json({
+      error: classified.message,
+      code: classified.code
+    });
   }
 });
 

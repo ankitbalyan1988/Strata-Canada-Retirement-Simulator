@@ -18,7 +18,11 @@ import {
   calculateRetirementTaxesAndCashflow
 } from './calculatePensionsAndTaxes';
 import { initializeDebtStates, calculateDebtsForYear, DebtYearState, getEffectiveDebts } from '../debtCalculator';
-import { evaluateLifeEventsForYear, fundLiquidCashDeficit } from './calculateLifeEvents';
+import {
+  evaluateLifeEventsForYear,
+  fundLiquidCashDeficit,
+  resolveCashflowBufferOrder
+} from './calculateLifeEvents';
 
 export interface FastSimulationResult {
   isFullyFunded: boolean;
@@ -144,8 +148,10 @@ export function fastSimulateEndNetWorth(
   };
 
   let depletionAge: number | null = null;
+  let hasUnfundedCashflowGap = false;
   let netWorthAtRetirement = 0;
   let finalNetWorth = 0;
+  const bufferOrder = resolveCashflowBufferOrder(inputs.cashflowDeficitBufferOrder);
 
   const effectiveDebts = getEffectiveDebts(inputs);
   const debtStates: DebtYearState[] = initializeDebtStates(effectiveDebts, currentAge, inputs.debtStrategy);
@@ -265,15 +271,29 @@ export function fastSimulateEndNetWorth(
       !isPrimaryRetired ? lifeEventsResult.taxableInflowNominal : 0
     );
 
-    if (!isPrimaryRetired && sweepResult.unfundedDeficit > 1 && lifeEventsResult.hasEvents) {
-      fundLiquidCashDeficit(
+    if (!isPrimaryRetired && sweepResult.unfundedDeficit > 1) {
+      const preDeficit = fundLiquidCashDeficit(
         sweepResult.unfundedDeficit,
         balances,
         isCouple,
         province,
         age,
-        contributionResult.pTaxable
+        contributionResult.pTaxable,
+        bufferOrder,
+        contributionResult.sTaxable,
+        spouseAge
       );
+      if (preDeficit.pRrspWithdrawn > 0) {
+        contributionResult.pTaxable += preDeficit.pRrspWithdrawn;
+        contributionResult.pTaxPaid += preDeficit.pRrspTax;
+      }
+      if (isCouple && preDeficit.sRrspWithdrawn > 0) {
+        contributionResult.sTaxable += preDeficit.sRrspWithdrawn;
+        contributionResult.sTaxPaid += preDeficit.sRrspTax;
+      }
+      if (preDeficit.remainingGap > 100) {
+        hasUnfundedCashflowGap = true;
+      }
     }
 
     // 6. Compounding & Returns
@@ -361,7 +381,29 @@ export function fastSimulateEndNetWorth(
         Math.max(0, lifeEventsResult.taxableInflowNominal - retLifeEventTaxDelta);
       const spouseWorkingAfterTax = !isSpouseRetired ? Math.max(0, contributionResult.sYearIncome - contributionResult.sTaxPaid) : 0;
       const netSpendable = Math.max(0, taxCashflowResult.netSpendableCashflow + spouseWorkingAfterTax + netRetLifeEventCash);
-      if (netSpendable > totalOutflows) {
+      let retCashflowGap = Math.max(0, totalOutflows - netSpendable);
+
+      if (retCashflowGap > 1) {
+        const retDeficit = fundLiquidCashDeficit(
+          retCashflowGap,
+          balances,
+          isCouple,
+          province,
+          age,
+          taxCashflowResult.pTaxable + lifeEventsResult.taxableInflowNominal,
+          bufferOrder,
+          taxCashflowResult.sTaxable,
+          spouseAge
+        );
+        retCashflowGap = retDeficit.remainingGap;
+      }
+
+      if (retCashflowGap > 100) {
+        hasUnfundedCashflowGap = true;
+        if (depletionAge === null) {
+          depletionAge = age;
+        }
+      } else if (netSpendable > totalOutflows) {
         const surplus = netSpendable - totalOutflows;
         const tfsaAnnualLimit = 7000 * inflationFactor;
         const pTfsaReinvest = Math.min(surplus * (isCouple ? 0.5 : 1.0), tfsaAnnualLimit);
@@ -455,7 +497,7 @@ export function fastSimulateEndNetWorth(
       netWorthAtRetirement = Math.round(currentTotalNetWorth);
     }
 
-    if (isRetired && currentTotalNetWorth <= 0 && depletionAge === null && age > retirementAge) {
+    if (isRetired && currentLiquidPortfolio <= 0 && currentTotalNetWorth <= 0 && depletionAge === null && age > retirementAge) {
       depletionAge = age;
     }
 
@@ -464,7 +506,7 @@ export function fastSimulateEndNetWorth(
     }
   }
 
-  const isFullyFunded = depletionAge === null && finalNetWorth >= 0;
+  const isFullyFunded = depletionAge === null && !hasUnfundedCashflowGap && finalNetWorth >= 0;
 
   return {
     isFullyFunded,

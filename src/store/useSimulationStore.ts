@@ -323,15 +323,15 @@ export function computeOptimisticSummary(
   }
 
   const fastRes = fastSimulateEndNetWorth(inputs);
-  const totalYearsInRetirement = Math.max(1, inputs.lifeExpectancy - inputs.retirementAge);
-  const yearsFunded = fastRes.isFullyFunded
-    ? totalYearsInRetirement
-    : (fastRes.depletionAge !== null && fastRes.depletionAge !== undefined
-        ? Math.max(0, fastRes.depletionAge - inputs.retirementAge)
-        : 0);
+  const totalYearsInRetirement = Math.max(1, inputs.lifeExpectancy - inputs.retirementAge + 1);
+  const yearsFunded = fastRes.depletionAge !== null && fastRes.depletionAge !== undefined
+    ? Math.max(0, fastRes.depletionAge - inputs.retirementAge)
+    : totalYearsInRetirement;
   const readinessScore = fastRes.isFullyFunded
     ? 100
-    : Math.min(99, Math.max(0, Math.round((yearsFunded / totalYearsInRetirement) * 100)));
+    : fastRes.depletionAge !== null && fastRes.depletionAge !== undefined
+    ? Math.min(99, Math.max(0, Math.round((yearsFunded / totalYearsInRetirement) * 100)))
+    : Math.min(95, Math.max(0, baseSummary.readinessScore < 100 ? baseSummary.readinessScore : 90));
 
   const netWorthAtRetire = Math.round(fastRes.netWorthAtRetirement);
   const netWorthAtEnd = Math.round(fastRes.netWorthAtLifeExpectancy);

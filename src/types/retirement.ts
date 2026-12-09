@@ -356,10 +356,11 @@ export interface RetirementInputs {
   inflationRate: number; // % annual inflation
   nonRegYieldTaxRate: number; // effective tax drag on taxable account dividends/capital gains (e.g. 1.2%)
 
-  // Post-Retirement Strategy
+  // Post-Retirement Strategy & Cash Flow Deficit Buffer
   drawdownStrategy: DrawdownStrategyType;
   meltdownTargetStrategy?: 'bracket1' | 'oas_threshold' | 'even_meltdown';
   meltdownStartAge?: number; // Specific age at which strategic RRSP meltdown draws begin
+  cashflowDeficitBufferOrder?: CashflowBufferAccount[]; // Priority order of accounts to deplete when cashflow goes negative (default: ['nonReg', 'tfsa', 'rrsp'])
 
   // User Onboarding & Flow Qualifiers
   hasOngoingOrFutureDebts?: boolean;
@@ -376,11 +377,13 @@ export interface RetirementInputs {
   expat?: ExpatInputs;
 }
 
+export type CashflowBufferAccount = 'nonReg' | 'tfsa' | 'rrsp';
+
 export interface MilestoneBadge {
   id: string;
   label: string;
   shortLabel: string;
-  type: 'crossover' | 'coast_fire' | 'millionaire' | 'mortgage_free' | 'debt_free' | 'home_purchase' | 'retirement' | 'pension' | 'rrif' | 'peak_net_worth' | 'fhsa' | 'meltdown' | 'life_event' | 'general';
+  type: 'crossover' | 'coast_fire' | 'millionaire' | 'mortgage_free' | 'debt_free' | 'home_purchase' | 'retirement' | 'pension' | 'rrif' | 'peak_net_worth' | 'fhsa' | 'meltdown' | 'life_event' | 'cashflow_stress' | 'general';
   icon: string;
   color: string;
   description: string;
@@ -502,6 +505,14 @@ export interface YearSimulationResult {
   lifeEventOutflow?: number;
   lifeEventIncomeImpact?: number;
   lifeEventNames?: string[];
+
+  // Cash Flow Deficit Buffer Depletion Tracking
+  deficitBufferDrawTotal?: number;
+  deficitBufferNonReg?: number;
+  deficitBufferTfsa?: number;
+  deficitBufferRrsp?: number;
+  deficitBufferRrspTax?: number;
+  isEarlyDepletionYear?: boolean; // Pre-retirement year where existing accounts were depleted to fund a cashflow shortfall
 }
 
 export interface SimulationSummary {
@@ -580,6 +591,21 @@ export interface SimulationSummary {
   lifeEventsCount?: number;
   totalLifeEventInflows?: number;
   totalLifeEventOutflows?: number;
+
+  // Cash Flow Stress & Early Account Depletion metrics
+  earlyDepletionStartAge?: number | null;
+  earlyDepletionStartYear?: number | null;
+  earlyDepletionYearsCount?: number;
+  totalEarlyDepletionDrawn?: number;
+  earlyDepletionByAccount?: {
+    nonReg: number;
+    tfsa: number;
+    rrsp: number;
+  };
+  firstCashflowIssueAge?: number | null;
+  firstUnfundedCashflowAge?: number | null;
+  unfundedCashflowYearsCount?: number;
+  totalUnfundedCashflowGap?: number;
 }
 
 export interface ScenarioPreset {

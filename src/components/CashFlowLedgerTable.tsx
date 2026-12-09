@@ -19,18 +19,21 @@ import {
   ShieldAlert,
   HelpCircle,
   Clock,
-  Sparkles
+  Sparkles,
+  AlertTriangle,
+  SlidersHorizontal
 } from 'lucide-react';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { runWithExcelExportOverlay } from '../utils/excelExportRunner';
 import { SectionCollapseButton } from './SectionCollapseButton';
+import { getBufferAccountLabel, resolveCashflowBufferOrder } from '../utils/engine/calculateLifeEvents';
 
 export interface CashFlowLedgerTableProps {
   yearlyResults?: YearSimulationResult[];
   inputs?: RetirementInputs;
 }
 
-type FilterMode = 'all' | 'working' | 'retirement' | 'milestones';
+type FilterMode = 'all' | 'working' | 'retirement' | 'milestones' | 'deficits';
 
 const SEARCH_DEBOUNCE_MS = 140;
 
@@ -73,6 +76,22 @@ const CashFlowLedgerRow: React.FC<CashFlowLedgerRowProps> = React.memo(({
   const netSurplus = yr.netSpendableCashflow !== undefined ? yr.netSpendableCashflow : (totalInflow - totalOutflow - taxes);
   const discrScaled = !yr.isRetired && yr.discretionaryScaleFactor !== undefined && yr.discretionaryScaleFactor < 0.99;
   const discrCutPct = discrScaled ? Math.round((1 - yr.discretionaryScaleFactor!) * 100) : 0;
+  const bufferDrawTotal = yr.deficitBufferDrawTotal || 0;
+  const hasBufferDraw = bufferDrawTotal > 1;
+  const hasUnfundedShortfall = (yr.cashflowGap || 0) > 100;
+  const bufferBreakdownTooltip = hasBufferDraw
+    ? [
+        yr.deficitBufferNonReg ? `Non-Reg: ${formatCur(yr.deficitBufferNonReg, false)}` : null,
+        yr.deficitBufferTfsa ? `TFSA: ${formatCur(yr.deficitBufferTfsa, false)}` : null,
+        yr.deficitBufferRrsp
+          ? `${yr.age >= 72 ? 'RRIF' : 'RRSP'}: ${formatCur(yr.deficitBufferRrsp, false)}${
+              yr.deficitBufferRrspTax ? ` (+${formatCur(yr.deficitBufferRrspTax, false)} tax)` : ''
+            }`
+          : null
+      ]
+        .filter(Boolean)
+        .join(' → ')
+    : undefined;
 
   return (
     <tr
@@ -81,6 +100,10 @@ const CashFlowLedgerRow: React.FC<CashFlowLedgerRowProps> = React.memo(({
       className={`transition-colors ${
         isRetirementRow
           ? 'bg-amber-50/70 dark:bg-amber-950/35 border-y-2 border-amber-300/80 dark:border-amber-600/60 font-medium'
+          : hasUnfundedShortfall
+          ? 'bg-rose-50/55 dark:bg-rose-950/25'
+          : yr.isEarlyDepletionYear
+          ? 'bg-amber-50/40 dark:bg-amber-950/20'
           : isHighlighted
           ? 'bg-slate-50/90 dark:bg-slate-800/80'
           : idx % 2 === 0
@@ -129,8 +152,26 @@ const CashFlowLedgerRow: React.FC<CashFlowLedgerRowProps> = React.memo(({
       </td>
 
       {/* Withdrawals */}
-      <td className="py-2 px-3 text-right font-medium text-slate-800 dark:text-slate-200">
-        {formatCur(withdrawals)}
+      <td
+        className={`py-2 px-3 text-right font-medium ${
+          yr.isEarlyDepletionYear
+            ? 'text-amber-700 dark:text-amber-300 font-semibold'
+            : 'text-slate-800 dark:text-slate-200'
+        }`}
+        title={
+          bufferBreakdownTooltip
+            ? `Deficit Buffer Draw: ${bufferBreakdownTooltip}`
+            : undefined
+        }
+      >
+        <div className="inline-flex flex-col items-end">
+          <span>{formatCur(withdrawals)}</span>
+          {hasBufferDraw && (
+            <span className="text-[9px] font-bold uppercase tracking-tight px-1 py-0.2 rounded bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 border border-amber-200/80 dark:border-amber-700/60 mt-0.5 whitespace-nowrap">
+              {yr.isEarlyDepletionYear ? 'Early Buffer' : 'Buffer Draw'}
+            </span>
+          )}
+        </div>
       </td>
 
       {/* Total Inflow */}
@@ -234,12 +275,28 @@ const CashFlowLedgerRow: React.FC<CashFlowLedgerRowProps> = React.memo(({
       </td>
 
       {/* Net Spendable Surplus */}
-      <td className={`py-2 px-3 text-right font-bold border-r border-slate-100 dark:border-slate-800 ${
-        netSurplus >= 0
-          ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50/40 dark:bg-emerald-950/30'
-          : 'text-rose-700 dark:text-rose-400 bg-rose-50/40 dark:bg-rose-950/30'
-      }`}>
-        {formatCur(netSurplus, false)}
+      <td
+        className={`py-2 px-3 text-right font-bold border-r border-slate-100 dark:border-slate-800 ${
+          hasUnfundedShortfall || netSurplus < -1
+            ? 'text-rose-700 dark:text-rose-400 bg-rose-50/50 dark:bg-rose-950/35'
+            : 'text-emerald-700 dark:text-emerald-400 bg-emerald-50/40 dark:bg-emerald-950/30'
+        }`}
+        title={
+          hasUnfundedShortfall
+            ? `Unfunded cash flow shortfall of ${formatCur(yr.cashflowGap, false)} after exhausting selected buffer accounts`
+            : hasBufferDraw
+            ? `Cash flow deficit fully funded via buffer accounts (${bufferBreakdownTooltip})`
+            : undefined
+        }
+      >
+        <div className="inline-flex flex-col items-end">
+          <span>{hasUnfundedShortfall ? `-${formatCur(yr.cashflowGap, false)}` : formatCur(netSurplus, false)}</span>
+          {hasUnfundedShortfall && (
+            <span className="text-[9px] font-bold uppercase px-1 py-0.2 rounded bg-rose-600 text-white mt-0.5">
+              Shortfall
+            </span>
+          )}
+        </div>
       </td>
 
       {/* Strategic Notes & Badges */}
@@ -285,12 +342,19 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
   const storeYearlyResults = useSimulationStore((state) => state.yearlyResults);
   const storeRetirementAge = useSimulationStore((state) => state.inputs.retirementAge);
   const storeProvince = useSimulationStore((state) => state.inputs.province);
+  const storeBufferOrder = useSimulationStore((state) => state.inputs.cashflowDeficitBufferOrder);
+  const setActiveView = useSimulationStore((state) => state.setActiveView);
+  const setActiveInputTab = useSimulationStore((state) => state.setActiveInputTab);
   const isCollapsed = useSimulationStore((state) => Boolean(state.collapsedSections.cashFlowLedger));
   const toggleSectionCollapse = useSimulationStore((state) => state.toggleSectionCollapse);
 
   const yearlyResults = propYearlyResults ?? storeYearlyResults;
   const retirementAge = propInputs?.retirementAge ?? storeRetirementAge;
   const province = propInputs?.province ?? storeProvince;
+  const activeBufferOrder = useMemo(
+    () => resolveCashflowBufferOrder(propInputs?.cashflowDeficitBufferOrder ?? storeBufferOrder),
+    [propInputs?.cashflowDeficitBufferOrder, storeBufferOrder]
+  );
 
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
@@ -356,18 +420,44 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFullscreen]);
 
-  // Memoized phase counts for filter tabs
+  // Memoized phase & cashflow stress counts for filter tabs and summary banner
   const phaseCounts = useMemo(() => {
     let working = 0;
     let retirement = 0;
+    let deficitOrBufferYears = 0;
+    let earlyDepletionStartAge: number | null = null;
+    let totalEarlyBufferDraw = 0;
+    let unfundedYears = 0;
+    let totalUnfundedGap = 0;
     for (const y of yearlyResults) {
       if (y.isRetired) {
         retirement++;
       } else {
         working++;
       }
+      const hasBuf = (y.deficitBufferDrawTotal || 0) > 1;
+      const hasGap = (y.cashflowGap || 0) > 100;
+      if (hasBuf || hasGap) {
+        deficitOrBufferYears++;
+      }
+      if (y.isEarlyDepletionYear) {
+        if (earlyDepletionStartAge === null) earlyDepletionStartAge = y.age;
+        totalEarlyBufferDraw += y.deficitBufferDrawTotal || 0;
+      }
+      if (hasGap) {
+        unfundedYears++;
+        totalUnfundedGap += y.cashflowGap || 0;
+      }
     }
-    return { working, retirement };
+    return {
+      working,
+      retirement,
+      deficitOrBufferYears,
+      earlyDepletionStartAge,
+      totalEarlyBufferDraw,
+      unfundedYears,
+      totalUnfundedGap
+    };
   }, [yearlyResults]);
 
   // Filtered dataset
@@ -395,6 +485,9 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
       }
       if (filterMode === 'retirement') {
         return yr.isRetired;
+      }
+      if (filterMode === 'deficits') {
+        return (yr.deficitBufferDrawTotal || 0) > 1 || (yr.cashflowGap || 0) > 100;
       }
       if (filterMode === 'milestones') {
         const isStart = yr.age === firstAge;
@@ -610,6 +703,52 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
       {!isCollapsed && (
         <>
 
+      {/* Cash Flow Deficit & Buffer Depletion Alert Strip */}
+      {phaseCounts.deficitOrBufferYears > 0 && (
+        <div
+          className={`mt-4 rounded-xl border px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs ${
+            phaseCounts.unfundedYears > 0
+              ? 'bg-rose-50/70 dark:bg-rose-950/25 border-rose-200 dark:border-rose-800/70 text-rose-900 dark:text-rose-200'
+              : 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-200 dark:border-amber-800/70 text-amber-900 dark:text-amber-200'
+          }`}
+        >
+          <div className="flex items-start sm:items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 sm:mt-0" />
+            <div className="leading-snug">
+              {phaseCounts.earlyDepletionStartAge !== null && (
+                <span>
+                  <strong>Early Account Depletion at Age {phaseCounts.earlyDepletionStartAge}:</strong>{' '}
+                  {formatCur(phaseCounts.totalEarlyBufferDraw, false)} drawn pre-retirement via{' '}
+                  <span className="font-mono font-semibold">
+                    {activeBufferOrder.length > 0 ? activeBufferOrder.map(getBufferAccountLabel).join(' → ') : 'No buffers'}
+                  </span>
+                  .{' '}
+                </span>
+              )}
+              {phaseCounts.unfundedYears > 0 && (
+                <span>
+                  <strong className="text-rose-700 dark:text-rose-300">
+                    {phaseCounts.unfundedYears} unfunded shortfall {phaseCounts.unfundedYears === 1 ? 'year' : 'years'} (-{formatCur(phaseCounts.totalUnfundedGap, false)})
+                  </strong>{' '}
+                  after exhausting selected buffer accounts.
+                </span>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveInputTab('strategy');
+              setActiveView('inputs');
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 hover:border-indigo-500 transition cursor-pointer shrink-0 self-start sm:self-center"
+          >
+            <SlidersHorizontal className="w-3 h-3" />
+            <span>Edit Buffer Order</span>
+          </button>
+        </div>
+      )}
+
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-4 pb-4">
         {/* Filter Tabs */}
@@ -658,6 +797,19 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
           >
             Key Milestones
           </button>
+          {phaseCounts.deficitOrBufferYears > 0 && (
+            <button
+              type="button"
+              onClick={() => setFilterMode('deficits')}
+              className={`px-3 py-1.5 font-medium rounded-lg transition-all whitespace-nowrap cursor-pointer ${
+                filterMode === 'deficits'
+                  ? 'bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-400 shadow-xs font-semibold'
+                  : 'text-rose-600 dark:text-rose-400 hover:text-rose-800 dark:hover:text-rose-300'
+              }`}
+            >
+              Buffer / Shortfall ({phaseCounts.deficitOrBufferYears})
+            </button>
+          )}
         </div>
 
         {/* Search input */}

@@ -31,7 +31,8 @@ import {
   Minimize2,
   Percent,
   CreditCard,
-  Flame
+  Flame,
+  AlertTriangle
 } from 'lucide-react';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -111,6 +112,10 @@ const MilestoneTableRow: React.FC<MilestoneTableRowProps> = React.memo(({
       className={`hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition-all ${
         isHighlighted
           ? 'bg-emerald-100/90 dark:bg-emerald-950/80 ring-2 ring-emerald-500 z-10'
+          : (row.cashflowGap || 0) > 100
+          ? 'bg-rose-50/70 dark:bg-rose-950/30 border-l-4 border-rose-500'
+          : row.isEarlyDepletionYear
+          ? 'bg-amber-50/55 dark:bg-amber-950/25 border-l-4 border-amber-500'
           : isMeltdownStart
           ? 'bg-blue-50/80 dark:bg-blue-950/40 border-l-4 border-blue-600 font-semibold'
           : row.isCrossoverMilestone
@@ -175,6 +180,30 @@ const MilestoneTableRow: React.FC<MilestoneTableRowProps> = React.memo(({
             >
               <Flame className="w-2 h-2 text-blue-600 dark:text-blue-400" />
               <span>Meltdown</span>
+            </span>
+          )}
+
+          {/* Cash Flow Deficit Buffer Draw & Unfunded Shortfall Badges */}
+          {row.isEarlyDepletionYear && (
+            <span
+              title={`Early Account Depletion: Drew ${formatCur(row.deficitBufferDrawTotal || 0)} from buffer accounts (${[
+                row.deficitBufferNonReg ? `Non-Reg ${formatCur(row.deficitBufferNonReg)}` : null,
+                row.deficitBufferTfsa ? `TFSA ${formatCur(row.deficitBufferTfsa)}` : null,
+                row.deficitBufferRrsp ? `RRSP ${formatCur(row.deficitBufferRrsp)}` : null
+              ].filter(Boolean).join(' → ')}) to fund pre-retirement cash flow shortfall`}
+              className="text-[9px] px-1.5 py-0.5 rounded font-bold bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30 flex items-center gap-1 shadow-2xs"
+            >
+              <AlertTriangle className="w-2.5 h-2.5 text-amber-600 dark:text-amber-400" />
+              <span>Early Draw</span>
+            </span>
+          )}
+          {(row.cashflowGap || 0) > 100 && (
+            <span
+              title={`Unfunded Cash Flow Shortfall: -${formatCur(row.cashflowGap)} remaining after exhausting selected buffer accounts`}
+              className="text-[9px] px-1.5 py-0.5 rounded font-bold bg-rose-600 text-white flex items-center gap-1 shadow-2xs"
+            >
+              <AlertTriangle className="w-2.5 h-2.5" />
+              <span>Shortfall</span>
             </span>
           )}
 
@@ -281,7 +310,17 @@ const MilestoneTableRow: React.FC<MilestoneTableRowProps> = React.memo(({
         }`}
       >
         {row.age < 72 ? (
-          <div>{formatCur(row.rrspBalance)}</div>
+          <div>
+            <div>{formatCur(row.rrspBalance)}</div>
+            {Boolean(row.deficitBufferRrsp && row.deficitBufferRrsp > 0) && (
+              <div
+                title={`Depleted -${formatCur(row.deficitBufferRrsp || 0)} from RRSP buffer to fund cash flow deficit`}
+                className="text-[9px] font-sans font-semibold text-amber-700 dark:text-amber-400 leading-tight mt-0.5"
+              >
+                -{formatCur(row.deficitBufferRrsp || 0)} buf
+              </div>
+            )}
+          </div>
         ) : (
           <span className="italic">Converted</span>
         )}
@@ -335,10 +374,20 @@ const MilestoneTableRow: React.FC<MilestoneTableRowProps> = React.memo(({
       {/* TFSA */}
       <td 
         onClick={() => onCellClick('TFSA', row.tfsaBalance, row.age)}
-        title={`Click to ask AI how TFSA balance (${formatCur(row.tfsaBalance)}) was calculated at Age ${row.age}`}
+        title={`Click to ask AI how TFSA balance (${formatCur(row.tfsaBalance)}) was calculated at Age ${row.age}${row.deficitBufferTfsa ? ` (depleted -${formatCur(row.deficitBufferTfsa)} for cash flow deficit buffer)` : ''}`}
         className="py-2.5 px-3 text-right text-emerald-600 dark:text-emerald-400 cursor-pointer hover:bg-emerald-50/80 dark:hover:bg-emerald-950/40 hover:underline transition-colors select-none"
       >
-        {formatCur(row.tfsaBalance)}
+        <div>
+          <div>{formatCur(row.tfsaBalance)}</div>
+          {Boolean(row.deficitBufferTfsa && row.deficitBufferTfsa > 0) && (
+            <div
+              title={`Depleted -${formatCur(row.deficitBufferTfsa || 0)} from TFSA buffer to fund cash flow deficit`}
+              className="text-[9px] font-sans font-semibold text-amber-700 dark:text-amber-400 leading-tight mt-0.5"
+            >
+              -{formatCur(row.deficitBufferTfsa || 0)} buf
+            </div>
+          )}
+        </div>
       </td>
 
       {/* FHSA */}
@@ -353,11 +402,19 @@ const MilestoneTableRow: React.FC<MilestoneTableRowProps> = React.memo(({
       {/* Non-Reg */}
       <td 
         onClick={() => onCellClick('Non-Reg', row.nonRegBalance, row.age)}
-        title={`Click to ask AI how Non-Registered balance (${formatCur(row.nonRegBalance)}) was calculated at Age ${row.age}${row.rrspMeltdownSurplusReinvested ? ` (includes +${formatCur(row.rrspMeltdownSurplusReinvested)} from RRSP meltdown reinvestment)` : ''}`}
+        title={`Click to ask AI how Non-Registered balance (${formatCur(row.nonRegBalance)}) was calculated at Age ${row.age}${row.deficitBufferNonReg ? ` (depleted -${formatCur(row.deficitBufferNonReg)} for cash flow deficit buffer)` : ''}${row.rrspMeltdownSurplusReinvested ? ` (includes +${formatCur(row.rrspMeltdownSurplusReinvested)} from RRSP meltdown reinvestment)` : ''}`}
         className="py-2.5 px-3 text-right text-purple-600 dark:text-purple-400 cursor-pointer hover:bg-purple-50/80 dark:hover:bg-purple-950/40 hover:underline transition-colors select-none"
       >
         <div>
           <div>{formatCur(row.nonRegBalance)}</div>
+          {Boolean(row.deficitBufferNonReg && row.deficitBufferNonReg > 0) && (
+            <div
+              title={`Depleted -${formatCur(row.deficitBufferNonReg || 0)} from Non-Reg buffer to fund cash flow deficit`}
+              className="text-[9px] font-sans font-semibold text-amber-700 dark:text-amber-400 leading-tight mt-0.5"
+            >
+              -{formatCur(row.deficitBufferNonReg || 0)} buf
+            </div>
+          )}
           {Boolean(row.rrspMeltdownSurplusReinvested && row.rrspMeltdownSurplusReinvested > 0) && (
             <div 
               title={`+${formatCur(row.rrspMeltdownSurplusReinvested || 0)} after-tax RRSP meltdown proceeds deposited into Non-Reg to continue compounding`}

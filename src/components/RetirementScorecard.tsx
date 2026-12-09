@@ -269,6 +269,14 @@ const RetirementScorecardComponent: React.FC<RetirementScorecardProps> = (props)
             <span>{isBlankCanvas ? '0' : summary.yearsFunded}/{summary.totalYearsInRetirement || 21} yrs funded</span>
             {isBlankCanvas ? (
               <span className="text-slate-400 italic font-mono text-[10px]">Blank Canvas</span>
+            ) : summary.earlyDepletionStartAge !== undefined && summary.earlyDepletionStartAge !== null ? (
+              <span
+                title={`Pre-retirement cash flow shortfall triggers buffer account draws starting at Age ${summary.earlyDepletionStartAge}`}
+                className="inline-flex items-center gap-0.5 text-amber-700 dark:text-amber-400 font-semibold font-mono"
+              >
+                <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                Early draw @ {summary.earlyDepletionStartAge}
+              </span>
             ) : summary.coastFireAge !== undefined && summary.coastFireAge !== null ? (
               <span className="inline-flex items-center gap-0.5 text-slate-700 dark:text-slate-300 font-semibold font-mono">
                 <Anchor className="w-2.5 h-2.5 text-slate-400" />

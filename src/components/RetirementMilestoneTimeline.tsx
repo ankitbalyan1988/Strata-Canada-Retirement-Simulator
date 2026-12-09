@@ -23,6 +23,8 @@ import { SectionCollapseButton } from './SectionCollapseButton';
 import { YearSimulationResult } from '../types/retirement';
 import { getEffectiveDebts, calculateDebtMonthlyPayment } from '../utils/debtCalculator';
 import { getActiveAdditionalProperties, calculateAdditionalPropertySummary } from '../utils/mortgage';
+import { RoadmapCashflowHealthMonitor } from './RoadmapCashflowHealthMonitor';
+import { getBufferAccountLabel, resolveCashflowBufferOrder } from '../utils/engine/calculateLifeEvents';
 
 export type MilestoneCategory = 'all' | 'pension' | 'cra_tax' | 'wealth' | 'lifestyle';
 
@@ -453,7 +455,71 @@ export const RetirementMilestoneTimeline: React.FC = React.memo(() => {
       });
     }
 
-    // 14. Depletion Warning (if simulation runs out of funds early)
+    // 13B. Early Account Depletion Start (Pre-Retirement Cash Flow Issue)
+    if (
+      summary?.earlyDepletionStartAge !== undefined &&
+      summary.earlyDepletionStartAge !== null &&
+      summary.earlyDepletionStartAge >= currentAge &&
+      summary.earlyDepletionStartAge < retirementAge
+    ) {
+      const earlyAge = summary.earlyDepletionStartAge;
+      const yrsBeforeRetire = retirementAge - earlyAge;
+      const bufferOrderLabels = resolveCashflowBufferOrder(inputs.cashflowDeficitBufferOrder)
+        .map(getBufferAccountLabel)
+        .join(' → ');
+      const byAcc = summary.earlyDepletionByAccount;
+      const drawnSummaryParts: string[] = [];
+      if (byAcc?.nonReg) drawnSummaryParts.push(`Non-Reg ${formatCur(byAcc.nonReg)}`);
+      if (byAcc?.tfsa) drawnSummaryParts.push(`TFSA ${formatCur(byAcc.tfsa)}`);
+      if (byAcc?.rrsp) drawnSummaryParts.push(`RRSP ${formatCur(byAcc.rrsp)}`);
+
+      list.push({
+        id: 'early_depletion_start',
+        age: earlyAge,
+        year: getYear(earlyAge),
+        title: `Early Account Depletion Begins (Age ${earlyAge})`,
+        shortTitle: 'Early Depletion',
+        category: 'wealth',
+        icon: AlertTriangle,
+        iconBg: 'bg-amber-500 text-white shadow-sm',
+        iconColor: 'text-amber-600 dark:text-amber-400',
+        pinBorderColor: 'border-amber-500',
+        pinRingColor: 'ring-amber-300 dark:ring-amber-800',
+        isWarning: true,
+        tagline: `Starts ${yrsBeforeRetire} ${yrsBeforeRetire === 1 ? 'yr' : 'yrs'} before planned Age ${retirementAge} retirement`,
+        description: `Household cash flow turns negative at Age ${earlyAge}, forcing early withdrawals from your selected buffer accounts (${bufferOrderLabels || 'none'}) across ${summary.earlyDepletionYearsCount || 1} working ${(summary.earlyDepletionYearsCount || 1) === 1 ? 'year' : 'years'} totaling ${formatCur(summary.totalEarlyDepletionDrawn || 0)}${drawnSummaryParts.length > 0 ? ` (${drawnSummaryParts.join(', ')})` : ''}.`,
+        planningTakeaway: 'Review expenses, career income shocks, debt service, or your Cash Flow Buffer Account priority order under Strategy to protect compounding.'
+      });
+    }
+
+    // 13C. Pre-Retirement Unfunded Cash Flow Shortfall (if buffers run dry before retirement)
+    if (
+      summary?.firstUnfundedCashflowAge !== undefined &&
+      summary.firstUnfundedCashflowAge !== null &&
+      summary.firstUnfundedCashflowAge < retirementAge &&
+      summary.firstUnfundedCashflowAge !== summary.portfolioDepletionAge
+    ) {
+      const gapAge = summary.firstUnfundedCashflowAge;
+      list.push({
+        id: 'pre_ret_unfunded_gap',
+        age: gapAge,
+        year: getYear(gapAge),
+        title: `Unfunded Cash Flow Shortfall (Age ${gapAge})`,
+        shortTitle: 'Cash Shortfall',
+        category: 'wealth',
+        icon: AlertTriangle,
+        iconBg: 'bg-rose-600 text-white shadow-sm',
+        iconColor: 'text-rose-500',
+        pinBorderColor: 'border-rose-600',
+        pinRingColor: 'ring-rose-400 dark:ring-rose-800',
+        isWarning: true,
+        tagline: `Selected buffer accounts exhausted ${retirementAge - gapAge} yrs before retirement`,
+        description: `At Age ${gapAge}, selected cash flow buffer accounts cannot cover the annual deficit, leaving an unfunded shortfall totaling ${formatCur(summary.totalUnfundedCashflowGap || 0)} across ${summary.unfundedCashflowYearsCount || 1} year(s).`,
+        planningTakeaway: 'Lower fixed outflows, expand your enabled buffer accounts under Strategy, or increase liquid emergency reserves before this age.'
+      });
+    }
+
+    // 14. Depletion Warning (if simulation runs out of liquid funds in retirement)
     if (summary?.portfolioDepletionAge && summary.portfolioDepletionAge <= lifeExpectancy) {
       list.push({
         id: 'portfolio_depletion',
@@ -469,8 +535,8 @@ export const RetirementMilestoneTimeline: React.FC = React.memo(() => {
         pinRingColor: 'ring-rose-400 dark:ring-rose-800',
         isWarning: true,
         tagline: `Liquid assets exhausted ${lifeExpectancy - summary.portfolioDepletionAge} years before life expectancy`,
-        description: `Under current spending and return assumptions, liquid retirement accounts reach $0 at Age ${summary.portfolioDepletionAge}. Only government pensions (CPP/OAS) remain.`,
-        planningTakeaway: 'Modestly decreasing discretionary living spending, boosting pre-retirement savings, or delaying CPP can completely eliminate this gap.'
+        description: `Under current spending and return assumptions, liquid accounts cannot fund retirement cash outflows starting at Age ${summary.portfolioDepletionAge} (unsold home equity cannot cover annual living costs). Only government pensions (CPP/OAS) remain.`,
+        planningTakeaway: 'Modestly decreasing discretionary living spending, boosting pre-retirement savings, downsizing real estate, or delaying CPP can close this gap.'
       });
     }
 
@@ -1125,6 +1191,19 @@ export const RetirementMilestoneTimeline: React.FC = React.memo(() => {
           </div>
         )}
       </div>
+
+      {/* Cash Flow Health & Early Account Depletion Monitor */}
+      {summary && (
+        <RoadmapCashflowHealthMonitor
+          inputs={inputs}
+          summary={summary}
+          yearlyResults={yearlyResults}
+          onInspectAge={(age) => {
+            setActiveCategory('all');
+            setOpenPopupAge(age);
+          }}
+        />
+      )}
 
       {/* Subtle Interactive Discovery Hint */}
       <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 flex-wrap">
