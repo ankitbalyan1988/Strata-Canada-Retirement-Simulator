@@ -36,7 +36,8 @@ import {
   Command,
   Loader2,
   Target,
-  Sparkles
+  Sparkles,
+  Wallet
 } from 'lucide-react';
 import { useSimulationStore, AppView, DashboardTab, InputTab } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -133,6 +134,7 @@ export const Sidebar: React.FC = () => {
     { id: 'dashboard', label: 'Main Dashboard', icon: LayoutDashboard, badge: 'KPIs' },
     { id: 'ledger', label: 'Simulation Ledger', icon: Calendar, badge: 'Annual' },
     { id: 'cashflows', label: 'Cash Flows', icon: ArrowRightLeft, badge: 'Flows' },
+    { id: 'accounts', label: 'Retirement Accounts', icon: Wallet, badge: 'Ledgers' },
     { id: 'readiness', label: 'Retirement Readiness Check', icon: Target, badge: `${Math.round(readinessScore)}%` },
     { id: 'stresstest', label: 'Plan Stress Test', icon: ShieldAlert, badge: isStressTestActive ? 'Active' : undefined },
     { id: 'whatif', label: 'What-If Analysis', icon: Sliders, badge: hasWhatIfActive ? 'Active' : undefined }

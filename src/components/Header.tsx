@@ -208,7 +208,7 @@ export const Header: React.FC = () => {
         {
           title: 'Exporting Master Excel Workbook',
           processingSubtitle:
-            'Compiling Annual Simulation, Estate, 6 Stress Tests, and Expat ledgers into multi-tab worksheets...',
+            'Compiling Annual Simulation, Cash Flow, Individual Accounts, 6 Stress Tests, Estate, and Expat ledgers (all modelled years)...',
           successMessage: 'Your Master Comprehensive Excel Workbook (.xlsx) has started downloading.'
         },
         async ({ exportMasterComprehensiveExcel }) => {

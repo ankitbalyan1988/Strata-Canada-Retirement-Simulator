@@ -2,7 +2,11 @@ import {
   RetirementInputs,
   YearSimulationResult,
   SimulationSummary,
-  StressTestOptions
+  StressTestOptions,
+  AccountAnnualRollforward,
+  CustomNonRegAccountRollforward,
+  NonRegAccountCategory,
+  YearAccountLedgers
 } from '../types/retirement';
 import { calculateCanadianTax } from './canadianTax';
 import { calculateEmployerRrspMatch } from './employerMatch';
@@ -159,7 +163,13 @@ export function runRetirementSimulation(
         isRrspMeltdownStartMilestone: false,
         isRrspMeltdownActive: false,
         rrspMeltdownDrawdown: 0,
-        rrspMeltdownSurplusReinvested: 0
+        rrspMeltdownSurplusReinvested: 0,
+        accountLedgers: {
+          rrsp: { startingBalance: 0, contributions: 0, transfersIn: 0, withdrawals: 0, interestEarned: 0, closingBalance: 0 },
+          tfsa: { startingBalance: 0, contributions: 0, transfersIn: 0, withdrawals: 0, interestEarned: 0, closingBalance: 0 },
+          fhsa: { startingBalance: 0, contributions: 0, transfersIn: 0, withdrawals: 0, interestEarned: 0, closingBalance: 0 },
+          nonReg: { startingBalance: 0, contributions: 0, transfersIn: 0, withdrawals: 0, interestEarned: 0, closingBalance: 0 }
+        }
       });
     }
 
@@ -335,6 +345,30 @@ export function runRetirementSimulation(
 
     const inflationFactor = Math.pow(1 + inflationRate / 100, i);
 
+    // Per-account roll-forward trackers (exact penny-level tie-out)
+    const startBal = {
+      pRrsp: balances.pRrsp,
+      pTfsa: balances.pTfsa,
+      pFhsa: balances.pFhsa,
+      pNonReg: balances.pNonReg,
+      sRrsp: balances.sRrsp,
+      sTfsa: balances.sTfsa,
+      sFhsa: balances.sFhsa,
+      sNonReg: balances.sNonReg,
+      custom: balances.customAccountsState.map((a) => a.balance)
+    };
+
+    const creditPrimaryCustomNonReg = (amount: number) => {
+      if (!hasCustomNonReg || amount <= 0 || balances.customAccountsState.length === 0) return;
+      const targetAcc =
+        balances.customAccountsState.find((a) => a.category === 'investment') ||
+        balances.customAccountsState.find((a) => a.category === 'savings') ||
+        balances.customAccountsState[0];
+      if (targetAcc) {
+        targetAcc.balance += amount;
+      }
+    };
+
     // Sub-Routine 1: Mortgage & Real Estate
     const housingResult = calculateMortgageAndHousingForYear(
       age,
@@ -346,6 +380,18 @@ export function runRetirementSimulation(
       isCouple
     );
     yearNotes.push(...housingResult.notes);
+
+    const afterHousingBal = {
+      pRrsp: balances.pRrsp,
+      pTfsa: balances.pTfsa,
+      pFhsa: balances.pFhsa,
+      pNonReg: balances.pNonReg,
+      sRrsp: balances.sRrsp,
+      sTfsa: balances.sTfsa,
+      sFhsa: balances.sFhsa,
+      sNonReg: balances.sNonReg,
+      custom: balances.customAccountsState.map((a) => a.balance)
+    };
 
     // Sync FHSA active status: once closed or deployed, it remains closed
     if (!housingState.pFhsaActive) {
@@ -398,6 +444,18 @@ export function runRetirementSimulation(
         : undefined
     );
     yearNotes.push(...contributionResult.notes);
+
+    const afterContribFnBal = {
+      pRrsp: balances.pRrsp,
+      pTfsa: balances.pTfsa,
+      pFhsa: balances.pFhsa,
+      pNonReg: balances.pNonReg,
+      sRrsp: balances.sRrsp,
+      sTfsa: balances.sTfsa,
+      sFhsa: balances.sFhsa,
+      sNonReg: balances.sNonReg,
+      custom: balances.customAccountsState.map((a) => a.balance)
+    };
 
     const pIncomeLostThisYear = !isPrimaryRetired && lifeEventsResult.pIncomeMultiplier < 1
       ? Math.max(0, contributionState.pEmploymentIncome - contributionResult.pYearIncome)
@@ -515,6 +573,21 @@ export function runRetirementSimulation(
       yearNotes.push(...formatCashflowBufferDrawNotes(age, preRetDeficitDraw, false, bufferOrder));
     }
 
+    const afterPreRetBufferBal = {
+      pRrsp: balances.pRrsp,
+      pTfsa: balances.pTfsa,
+      pFhsa: balances.pFhsa,
+      pNonReg: balances.pNonReg,
+      sRrsp: balances.sRrsp,
+      sTfsa: balances.sTfsa,
+      sFhsa: balances.sFhsa,
+      sNonReg: balances.sNonReg,
+      custom: balances.customAccountsState.map((a) => a.balance)
+    };
+    const customPreRetContribs = balances.customAccountsState.map((a) =>
+      isPrimaryRetired ? 0 : (a.currentContribution || 0)
+    );
+
     // Sub-Routine 6: Investment Returns, Yield Drag, GIC Maturity & Stress Testing
     const investmentResult = calculateInvestmentReturnsForYear(
       age,
@@ -538,6 +611,25 @@ export function runRetirementSimulation(
     );
     yearNotes.push(...investmentResult.notes);
     lifetimeInvestmentGrowth += investmentResult.totalGrowth;
+
+    const afterReturnsCustom = balances.customAccountsState.map((a) => a.balance);
+    const customInterestEarned = balances.customAccountsState.map((_, idx) =>
+      afterReturnsCustom[idx] - afterPreRetBufferBal.custom[idx] - customPreRetContribs[idx]
+    );
+    let customAfterDecum = [...afterReturnsCustom];
+    let customAfterRetBuffer = [...afterReturnsCustom];
+    let customRetSurplusContrib = balances.customAccountsState.map(() => 0);
+    let customMeltdownReinvestIn = balances.customAccountsState.map(() => 0);
+    let pRetSurplusTfsaIn = 0;
+    let sRetSurplusTfsaIn = 0;
+    let pRetSurplusNonRegIn = 0;
+    let sRetSurplusNonRegIn = 0;
+    let pMeltdownDrawAmt = 0;
+    let sMeltdownDrawAmt = 0;
+    let pMeltdownTfsaIn = 0;
+    let sMeltdownTfsaIn = 0;
+    let pMeltdownNonRegIn = 0;
+    let sMeltdownNonRegIn = 0;
 
     // Decumulation & Retirement Cashflow variables
     let pensions: GovernmentPensionsResult = { pCppIncome: 0, sCppIncome: 0, pGrossOas: 0, sGrossOas: 0 };
@@ -613,6 +705,8 @@ export function runRetirementSimulation(
       rrifMinimumWithdrawal = decumulationResult.rrifMinimumWithdrawal;
       isRrifMandatory = decumulationResult.isRrifMandatory;
       isRrifMinMet = decumulationResult.isRrifMinMet;
+      customAfterDecum = balances.customAccountsState.map((a) => a.balance);
+      customAfterRetBuffer = [...customAfterDecum];
 
       // Sub-Routine 4C: Retirement Taxes, T1032 Splitting & Cashflow Gap
       const taxCashflowResult = calculateRetirementTaxesAndCashflow(
@@ -711,6 +805,7 @@ export function runRetirementSimulation(
         if (retDeficitDraw.totalFunded > 100 || retDeficitDraw.remainingGap > 100) {
           yearNotes.push(...formatCashflowBufferDrawNotes(age, retDeficitDraw, true, bufferOrder));
         }
+        customAfterRetBuffer = balances.customAccountsState.map((a) => a.balance);
       }
 
       lifetimeOasReceived += pNetOas + sNetOas;
@@ -729,18 +824,29 @@ export function runRetirementSimulation(
         balances.sTfsa += sTfsaReinvest;
         contributionResult.pTfsaContrib += pTfsaReinvest;
         contributionResult.sTfsaContrib += sTfsaReinvest;
+        pRetSurplusTfsaIn = pTfsaReinvest;
+        sRetSurplusTfsaIn = sTfsaReinvest;
 
         const remSurplus = Math.max(0, surplus - (pTfsaReinvest + sTfsaReinvest));
         if (remSurplus > 0) {
+          const preCustomSurplus = balances.customAccountsState.map((a) => a.balance);
           if (isCouple && spouse) {
             balances.pNonReg += remSurplus / 2;
             balances.sNonReg += remSurplus / 2;
             contributionResult.pNonRegContrib += remSurplus / 2;
             contributionResult.sNonRegContrib += remSurplus / 2;
+            pRetSurplusNonRegIn = remSurplus / 2;
+            sRetSurplusNonRegIn = remSurplus / 2;
+            creditPrimaryCustomNonReg(remSurplus / 2);
           } else {
             balances.pNonReg += remSurplus;
             contributionResult.pNonRegContrib += remSurplus;
+            pRetSurplusNonRegIn = remSurplus;
+            creditPrimaryCustomNonReg(remSurplus);
           }
+          customRetSurplusContrib = balances.customAccountsState.map((a, idx) =>
+            Math.max(0, a.balance - preCustomSurplus[idx])
+          );
         }
         if (drawdownStrategy === 'rrsp_meltdown' && surplus > 500) {
           yearNotes.push(`Reinvested $${Math.round(surplus).toLocaleString()} after-tax RRSP meltdown surplus ($${Math.round(pTfsaReinvest + sTfsaReinvest).toLocaleString()} to TFSA, $${Math.round(remSurplus).toLocaleString()} to Non-Reg).`);
@@ -821,7 +927,12 @@ export function runRetirementSimulation(
       const pTfsaReinvest = Math.min(pNetProceeds, pTfsaRoom);
       balances.pTfsa += pTfsaReinvest;
       const pNonRegReinvest = pNetProceeds - pTfsaReinvest;
+      const preCustomMeltdown = balances.customAccountsState.map((a) => a.balance);
       balances.pNonReg += pNonRegReinvest;
+      creditPrimaryCustomNonReg(pNonRegReinvest);
+      customMeltdownReinvestIn = balances.customAccountsState.map((a, idx) =>
+        Math.max(0, a.balance - preCustomMeltdown[idx])
+      );
 
       let sTfsaReinvest = 0;
       let sNonRegReinvest = 0;
@@ -832,6 +943,13 @@ export function runRetirementSimulation(
         sNonRegReinvest = sNetProceeds - sTfsaReinvest;
         balances.sNonReg += sNonRegReinvest;
       }
+
+      pMeltdownDrawAmt = pMeltdownDraw;
+      sMeltdownDrawAmt = sMeltdownDraw;
+      pMeltdownTfsaIn = pTfsaReinvest;
+      sMeltdownTfsaIn = sTfsaReinvest;
+      pMeltdownNonRegIn = pNonRegReinvest;
+      sMeltdownNonRegIn = sNonRegReinvest;
 
       surplusReinvestedThisYear = totalNetSurplus;
 
@@ -962,6 +1080,253 @@ export function runRetirementSimulation(
     const isRrspMeltdownActive = Boolean(isMeltdownActiveThisPlan && age >= meltdownStartAge && age < 72 && (pRrspWithdrawal + sRrspWithdrawal > 0));
     const rrspMeltdownDrawdown = isRrspMeltdownActive ? Math.round(pRrspWithdrawal + sRrspWithdrawal) : 0;
 
+    // Build penny-exact annual roll-forward ledgers for every tracked account
+    const buildRollforward = (
+      startingBalance: number,
+      contributions: number,
+      transfersIn: number,
+      withdrawals: number,
+      interestEarned: number,
+      closingBalance: number,
+      extras?: Partial<AccountAnnualRollforward>
+    ): AccountAnnualRollforward => ({
+      startingBalance,
+      contributions,
+      transfersIn,
+      withdrawals,
+      interestEarned,
+      closingBalance,
+      ...(extras || {})
+    });
+
+    const sumRollforward = (a: AccountAnnualRollforward, b: AccountAnnualRollforward): AccountAnnualRollforward => ({
+      startingBalance: a.startingBalance + b.startingBalance,
+      contributions: a.contributions + b.contributions,
+      transfersIn: a.transfersIn + b.transfersIn,
+      withdrawals: a.withdrawals + b.withdrawals,
+      interestEarned: a.interestEarned + b.interestEarned,
+      closingBalance: a.closingBalance + b.closingBalance,
+      employerMatch: (a.employerMatch || 0) + (b.employerMatch || 0) || undefined,
+      bufferDraw: (a.bufferDraw || 0) + (b.bufferDraw || 0) || undefined,
+      housingDraw: (a.housingDraw || 0) + (b.housingDraw || 0) || undefined,
+      meltdownDraw: (a.meltdownDraw || 0) + (b.meltdownDraw || 0) || undefined,
+      meltdownReinvestIn: (a.meltdownReinvestIn || 0) + (b.meltdownReinvestIn || 0) || undefined,
+      fhsaRolloverIn: (a.fhsaRolloverIn || 0) + (b.fhsaRolloverIn || 0) || undefined,
+      fhsaRolloverOut: (a.fhsaRolloverOut || 0) + (b.fhsaRolloverOut || 0) || undefined,
+      homeSaleIn: (a.homeSaleIn || 0) + (b.homeSaleIn || 0) || undefined,
+      retirementSurplusIn: (a.retirementSurplusIn || 0) + (b.retirementSurplusIn || 0) || undefined
+    });
+
+    const pRrspHousingDraw = Math.max(0, startBal.pRrsp - afterHousingBal.pRrsp);
+    const pRrspFhsaIn = Math.max(0, afterContribFnBal.pRrsp - afterHousingBal.pRrsp);
+    const pRrspBufferDraw = (preRetDeficitDraw?.pRrspWithdrawn ?? 0) + (retDeficitDraw?.pRrspWithdrawn ?? 0);
+    const pRrspTotalWdr = pRrspHousingDraw + pRrspWithdrawal + pRrifWithdrawal;
+    const primaryRrspRoll = buildRollforward(
+      startBal.pRrsp,
+      contributionResult.pRrspContrib,
+      pRrspFhsaIn,
+      pRrspTotalWdr,
+      investmentResult.pRrspGrowth,
+      balances.pRrsp,
+      {
+        employerMatch: contributionResult.pEmployerMatch || undefined,
+        bufferDraw: pRrspBufferDraw || undefined,
+        housingDraw: pRrspHousingDraw || undefined,
+        meltdownDraw: pMeltdownDrawAmt || undefined,
+        fhsaRolloverIn: pRrspFhsaIn || undefined
+      }
+    );
+
+    const pTfsaHousingDraw = Math.max(0, startBal.pTfsa - afterHousingBal.pTfsa);
+    const pTfsaBufferDraw = (preRetDeficitDraw?.pTfsaWithdrawn ?? 0) + (retDeficitDraw?.pTfsaWithdrawn ?? 0);
+    const primaryTfsaRoll = buildRollforward(
+      startBal.pTfsa,
+      contributionResult.pTfsaContrib,
+      pMeltdownTfsaIn,
+      pTfsaHousingDraw + pTfsaWithdrawal,
+      investmentResult.pTfsaGrowth,
+      balances.pTfsa,
+      {
+        bufferDraw: pTfsaBufferDraw || undefined,
+        housingDraw: pTfsaHousingDraw || undefined,
+        meltdownReinvestIn: pMeltdownTfsaIn || undefined,
+        retirementSurplusIn: pRetSurplusTfsaIn || undefined
+      }
+    );
+
+    const pFhsaHousingDraw = Math.max(0, startBal.pFhsa - afterHousingBal.pFhsa);
+    const pFhsaRolloverOut = Math.max(0, afterHousingBal.pFhsa - afterContribFnBal.pFhsa);
+    const primaryFhsaRoll = buildRollforward(
+      startBal.pFhsa,
+      contributionResult.pFhsaContrib,
+      0,
+      pFhsaHousingDraw + pFhsaRolloverOut,
+      investmentResult.pFhsaGrowth,
+      balances.pFhsa,
+      {
+        housingDraw: pFhsaHousingDraw || undefined,
+        fhsaRolloverOut: pFhsaRolloverOut || undefined
+      }
+    );
+
+    const pNonRegHomeSaleIn = Math.max(0, afterHousingBal.pNonReg - startBal.pNonReg);
+    const pNonRegHousingDraw = Math.max(0, startBal.pNonReg - afterHousingBal.pNonReg);
+    const pNonRegBufferDraw = (preRetDeficitDraw?.pNonRegWithdrawn ?? 0) + (retDeficitDraw?.pNonRegWithdrawn ?? 0);
+    const pNonRegContribActual = hasCustomNonReg
+      ? customPreRetContribs.reduce((s, c) => s + c, 0) + customRetSurplusContrib.reduce((s, c) => s + c, 0)
+      : contributionResult.pNonRegContrib;
+    const primaryNonRegRoll = buildRollforward(
+      startBal.pNonReg,
+      pNonRegContribActual,
+      pNonRegHomeSaleIn + pMeltdownNonRegIn,
+      pNonRegHousingDraw + pNonRegWithdrawal,
+      investmentResult.pNonRegGrowth,
+      balances.pNonReg,
+      {
+        bufferDraw: pNonRegBufferDraw || undefined,
+        housingDraw: pNonRegHousingDraw || undefined,
+        homeSaleIn: pNonRegHomeSaleIn || undefined,
+        meltdownReinvestIn: pMeltdownNonRegIn || undefined,
+        retirementSurplusIn: pRetSurplusNonRegIn || undefined
+      }
+    );
+
+    const sRrspHousingDraw = Math.max(0, startBal.sRrsp - afterHousingBal.sRrsp);
+    const sRrspFhsaIn = Math.max(0, afterContribFnBal.sRrsp - afterHousingBal.sRrsp);
+    const sRrspBufferDraw = (preRetDeficitDraw?.sRrspWithdrawn ?? 0) + (retDeficitDraw?.sRrspWithdrawn ?? 0);
+    const spouseRrspRoll = buildRollforward(
+      startBal.sRrsp,
+      contributionResult.sRrspContrib,
+      sRrspFhsaIn,
+      sRrspHousingDraw + sRrspWithdrawal + sRrifWithdrawal,
+      investmentResult.sRrspGrowth,
+      balances.sRrsp,
+      {
+        employerMatch: contributionResult.sEmployerMatch || undefined,
+        bufferDraw: sRrspBufferDraw || undefined,
+        housingDraw: sRrspHousingDraw || undefined,
+        meltdownDraw: sMeltdownDrawAmt || undefined,
+        fhsaRolloverIn: sRrspFhsaIn || undefined
+      }
+    );
+
+    const sTfsaHousingDraw = Math.max(0, startBal.sTfsa - afterHousingBal.sTfsa);
+    const sTfsaBufferDraw = (preRetDeficitDraw?.sTfsaWithdrawn ?? 0) + (retDeficitDraw?.sTfsaWithdrawn ?? 0);
+    const spouseTfsaRoll = buildRollforward(
+      startBal.sTfsa,
+      contributionResult.sTfsaContrib,
+      sMeltdownTfsaIn,
+      sTfsaHousingDraw + sTfsaWithdrawal,
+      investmentResult.sTfsaGrowth,
+      balances.sTfsa,
+      {
+        bufferDraw: sTfsaBufferDraw || undefined,
+        housingDraw: sTfsaHousingDraw || undefined,
+        meltdownReinvestIn: sMeltdownTfsaIn || undefined,
+        retirementSurplusIn: sRetSurplusTfsaIn || undefined
+      }
+    );
+
+    const sFhsaHousingDraw = Math.max(0, startBal.sFhsa - afterHousingBal.sFhsa);
+    const sFhsaRolloverOut = Math.max(0, afterHousingBal.sFhsa - afterContribFnBal.sFhsa);
+    const spouseFhsaRoll = buildRollforward(
+      startBal.sFhsa,
+      contributionResult.sFhsaContrib,
+      0,
+      sFhsaHousingDraw + sFhsaRolloverOut,
+      investmentResult.sFhsaGrowth,
+      balances.sFhsa,
+      {
+        housingDraw: sFhsaHousingDraw || undefined,
+        fhsaRolloverOut: sFhsaRolloverOut || undefined
+      }
+    );
+
+    const sNonRegHomeSaleIn = Math.max(0, afterHousingBal.sNonReg - startBal.sNonReg);
+    const sNonRegHousingDraw = Math.max(0, startBal.sNonReg - afterHousingBal.sNonReg);
+    const sNonRegBufferDraw = (preRetDeficitDraw?.sNonRegWithdrawn ?? 0) + (retDeficitDraw?.sNonRegWithdrawn ?? 0);
+    const spouseNonRegRoll = buildRollforward(
+      startBal.sNonReg,
+      contributionResult.sNonRegContrib,
+      sNonRegHomeSaleIn + sMeltdownNonRegIn,
+      sNonRegHousingDraw + sNonRegWithdrawal,
+      investmentResult.sNonRegGrowth,
+      balances.sNonReg,
+      {
+        bufferDraw: sNonRegBufferDraw || undefined,
+        housingDraw: sNonRegHousingDraw || undefined,
+        homeSaleIn: sNonRegHomeSaleIn || undefined,
+        meltdownReinvestIn: sMeltdownNonRegIn || undefined,
+        retirementSurplusIn: sRetSurplusNonRegIn || undefined
+      }
+    );
+
+    const customNonRegLedgers: CustomNonRegAccountRollforward[] | undefined = hasCustomNonReg
+      ? balances.customAccountsState.map((acc, idx) => {
+          const cStart = startBal.custom[idx] ?? 0;
+          const cAfterHousing = afterHousingBal.custom[idx] ?? cStart;
+          const cAfterContribFn = afterContribFnBal.custom[idx] ?? cAfterHousing;
+          const cAfterPreRetBuf = afterPreRetBufferBal.custom[idx] ?? cAfterContribFn;
+          const cAfterReturns = afterReturnsCustom[idx] ?? cAfterPreRetBuf;
+          const cAfterDecum = customAfterDecum[idx] ?? cAfterReturns;
+          const cAfterRetBuf = customAfterRetBuffer[idx] ?? cAfterDecum;
+
+          const cHomeSaleIn = Math.max(0, cAfterHousing - cStart);
+          const cHousingDraw = Math.max(0, cStart - cAfterHousing);
+          const cPreBufDraw = Math.max(0, cAfterContribFn - cAfterPreRetBuf);
+          const cDecumDraw = Math.max(0, cAfterReturns - cAfterDecum);
+          const cRetBufDraw = Math.max(0, cAfterDecum - cAfterRetBuf);
+          const cContrib = (customPreRetContribs[idx] || 0) + (customRetSurplusContrib[idx] || 0);
+          const cMeltdownIn = customMeltdownReinvestIn[idx] || 0;
+          const cTransfersIn = cHomeSaleIn + cMeltdownIn;
+          const cWithdrawals = cHousingDraw + cPreBufDraw + cDecumDraw + cRetBufDraw;
+          const cInterest = customInterestEarned[idx] || 0;
+
+          return {
+            id: acc.id,
+            name: acc.name,
+            category: acc.category as NonRegAccountCategory,
+            expectedReturn: acc.expectedReturn,
+            gicCloseYear: acc.gicCloseYear,
+            startingBalance: cStart,
+            contributions: cContrib,
+            transfersIn: cTransfersIn,
+            withdrawals: cWithdrawals,
+            interestEarned: cInterest,
+            closingBalance: acc.balance,
+            bufferDraw: (cPreBufDraw + cRetBufDraw) || undefined,
+            housingDraw: cHousingDraw || undefined,
+            homeSaleIn: cHomeSaleIn || undefined,
+            meltdownReinvestIn: cMeltdownIn || undefined,
+            retirementSurplusIn: customRetSurplusContrib[idx] || undefined
+          };
+        })
+      : undefined;
+
+    const accountLedgers: YearAccountLedgers = {
+      rrsp: isCouple ? sumRollforward(primaryRrspRoll, spouseRrspRoll) : primaryRrspRoll,
+      tfsa: isCouple ? sumRollforward(primaryTfsaRoll, spouseTfsaRoll) : primaryTfsaRoll,
+      fhsa: isCouple ? sumRollforward(primaryFhsaRoll, spouseFhsaRoll) : primaryFhsaRoll,
+      nonReg: isCouple ? sumRollforward(primaryNonRegRoll, spouseNonRegRoll) : primaryNonRegRoll,
+      primary: {
+        rrsp: primaryRrspRoll,
+        tfsa: primaryTfsaRoll,
+        fhsa: primaryFhsaRoll,
+        nonReg: primaryNonRegRoll
+      },
+      ...(isCouple && spouse
+        ? {
+            spouse: {
+              rrsp: spouseRrspRoll,
+              tfsa: spouseTfsaRoll,
+              fhsa: spouseFhsaRoll,
+              nonReg: spouseNonRegRoll
+            }
+          }
+        : {}),
+      ...(customNonRegLedgers ? { customNonReg: customNonRegLedgers } : {})
+    };
+
     yearlyResults.push({
       age,
       year: yearNumber,
@@ -1006,6 +1371,17 @@ export function runRetirementSimulation(
       tfsaContribution: Math.round(contributionResult.pTfsaContrib + contributionResult.sTfsaContrib),
       fhsaContribution: Math.round(contributionResult.pFhsaContrib + contributionResult.sFhsaContrib),
       nonRegContribution: Math.round(contributionResult.pNonRegContrib + contributionResult.sNonRegContrib),
+      employerMatchContribution: Math.round(contributionResult.pEmployerMatch + contributionResult.sEmployerMatch),
+      outOfPocketContributions: Math.round(
+        contributionResult.pEmployeeRrsp +
+        contributionResult.sEmployeeRrsp +
+        contributionResult.pTfsaContrib +
+        contributionResult.sTfsaContrib +
+        contributionResult.pFhsaContrib +
+        contributionResult.sFhsaContrib +
+        contributionResult.pNonRegContrib +
+        contributionResult.sNonRegContrib
+      ),
       rrspWithdrawal: Math.round(pRrspWithdrawal + sRrspWithdrawal),
       rrifWithdrawal: Math.round(pRrifWithdrawal + sRrifWithdrawal),
       isRrifMinMet,
@@ -1051,7 +1427,8 @@ export function runRetirementSimulation(
       deficitBufferTfsa: Math.round(deficitBufferTfsa),
       deficitBufferRrsp: Math.round(deficitBufferRrsp),
       deficitBufferRrspTax: Math.round(deficitBufferRrspTax),
-      isEarlyDepletionYear
+      isEarlyDepletionYear,
+      accountLedgers
     });
   }
 

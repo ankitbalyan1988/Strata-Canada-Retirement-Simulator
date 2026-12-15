@@ -32,7 +32,7 @@ import {
 } from '../utils/pdfThemes';
 
 export type AppView = 'dashboard' | 'inputs' | 'estate' | 'expat';
-export type DashboardTab = 'dashboard' | 'ledger' | 'cashflows' | 'readiness' | 'stresstest' | 'whatif';
+export type DashboardTab = 'dashboard' | 'ledger' | 'cashflows' | 'accounts' | 'readiness' | 'stresstest' | 'whatif';
 
 /**
  * Single source of truth mapping every view & dashboard tab to the exact collapsible section keys rendered on that page.
@@ -66,6 +66,8 @@ export function getSectionKeysForPage(activeView: AppView, activeDashboardTab: D
       return ['ledger', 'breakEven'];
     case 'cashflows':
       return ['cashFlowVisualizer', 'cashFlowLedger'];
+    case 'accounts':
+      return ['accountsReconciliation', 'accountLedger_rrsp', 'accountLedger_tfsa', 'accountLedger_fhsa', 'accountLedger_nonReg', 'accountLedger_consolidated'];
     case 'readiness':
       return ['progress', 'retirementAgeOptimizer'];
     case 'stresstest':

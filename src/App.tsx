@@ -4,6 +4,12 @@ import { Header } from './components/Header';
 import { DashboardTabBar } from './components/Navigation/DashboardTabBar';
 import { InputTabBar } from './components/Navigation/InputTabBar';
 import { MainDashboardTabContent } from './components/Tabs/MainDashboardTabContent';
+import { LedgerTabContent } from './components/Tabs/LedgerTabContent';
+import { CashFlowTabContent } from './components/Tabs/CashFlowTabContent';
+import { RetirementAccountsTabContent } from './components/Tabs/RetirementAccountsTabContent';
+import { ReadinessCheckTabContent } from './components/Tabs/ReadinessCheckTabContent';
+import { StressTestTabContent } from './components/Tabs/StressTestTabContent';
+import { WhatIfTabContent } from './components/Tabs/WhatIfTabContent';
 import { ToastBanner } from './components/ToastBanner';
 import { ExcelExportOverlay } from './components/ExcelExportOverlay';
 import { ExportPasswordModal } from './components/ExportPasswordModal';
@@ -11,6 +17,7 @@ import { FocusModeHUD } from './components/FocusModeHUD';
 import { ProfileNarrativeInsights } from './components/ProfileNarrativeInsights';
 import { ModuleLoadingFallback } from './components/ModuleLoadingFallback';
 import { AppIcon } from './components/AppIcon';
+import { lazyWithRetry } from './utils/dynamicImportWithRetry';
 import { useSimulationStore } from './store/useSimulationStore';
 import { 
   Users,
@@ -27,57 +34,97 @@ import {
   ShieldCheck 
 } from 'lucide-react';
 
-// Dynamic route-level code-split modules, secondary tabs, and modals to optimize critical rendering path
-const LedgerTabContent = React.lazy(() =>
-  import('./components/Tabs/LedgerTabContent').then((m) => ({ default: m.LedgerTabContent }))
-);
-const CashFlowTabContent = React.lazy(() =>
-  import('./components/Tabs/CashFlowTabContent').then((m) => ({ default: m.CashFlowTabContent }))
-);
-const ReadinessCheckTabContent = React.lazy(() =>
-  import('./components/Tabs/ReadinessCheckTabContent').then((m) => ({ default: m.ReadinessCheckTabContent }))
-);
-const StressTestTabContent = React.lazy(() =>
-  import('./components/Tabs/StressTestTabContent').then((m) => ({ default: m.StressTestTabContent }))
-);
-const WhatIfTabContent = React.lazy(() =>
-  import('./components/Tabs/WhatIfTabContent').then((m) => ({ default: m.WhatIfTabContent }))
-);
-const InputPanel = React.lazy(() =>
+// Dynamic route-level code-split modules, secondary views, and modals with automatic retry on transient chunk load failures
+const InputPanel = lazyWithRetry(() =>
   import('./components/InputPanel').then((m) => ({ default: m.InputPanel }))
 );
-const EstatePlanningModule = React.lazy(() =>
+const EstatePlanningModule = lazyWithRetry(() =>
   import('./components/EstatePlanningModule').then((m) => ({ default: m.EstatePlanningModule }))
 );
-const ExpatRetirementModule = React.lazy(() =>
+const ExpatRetirementModule = lazyWithRetry(() =>
   import('./components/ExpatRetirementModule').then((m) => ({ default: m.ExpatRetirementModule }))
 );
-const ScenarioComparisonModal = React.lazy(() =>
+const ScenarioComparisonModal = lazyWithRetry(() =>
   import('./components/ScenarioComparisonModal').then((m) => ({ default: m.ScenarioComparisonModal }))
 );
-const AIPersonaModal = React.lazy(() =>
+const AIPersonaModal = lazyWithRetry(() =>
   import('./components/AIPersonaModal').then((m) => ({ default: m.AIPersonaModal }))
 );
-const SnapshotComparisonModal = React.lazy(() =>
+const SnapshotComparisonModal = lazyWithRetry(() =>
   import('./components/SnapshotComparisonModal').then((m) => ({ default: m.SnapshotComparisonModal }))
 );
-const CanadianWealthGuideModal = React.lazy(() =>
+const CanadianWealthGuideModal = lazyWithRetry(() =>
   import('./components/CanadianWealthGuideModal').then((m) => ({ default: m.CanadianWealthGuideModal }))
 );
-const ApplicationHelpGuideModal = React.lazy(() =>
+const ApplicationHelpGuideModal = lazyWithRetry(() =>
   import('./components/ApplicationHelpGuideModal').then((m) => ({ default: m.ApplicationHelpGuideModal }))
 );
-const CommandPaletteModal = React.lazy(() =>
+const CommandPaletteModal = lazyWithRetry(() =>
   import('./components/CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal }))
 );
-const SimulationHistoryPanel = React.lazy(() =>
+const SimulationHistoryPanel = lazyWithRetry(() =>
   import('./components/SimulationHistoryPanel').then((m) => ({ default: m.SimulationHistoryPanel }))
 );
-const PdfPreviewModal = React.lazy(() =>
+const PdfPreviewModal = lazyWithRetry(() =>
   import('./components/PdfPreviewModal').then((m) => ({ default: m.PdfPreviewModal }))
 );
 import { useGlobalKeyboardShortcuts } from './hooks/useGlobalKeyboardShortcuts';
 import { useFocusModeNavigation } from './hooks/useFocusModeNavigation';
+
+class ModuleLoadErrorBoundary extends React.Component<
+  { resetKey: string; children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { resetKey: string; children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return {
+      hasError: true,
+      message: error?.message || 'Unable to load this section right now.'
+    };
+  }
+
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-2xl border border-amber-200 dark:border-amber-800/70 bg-white dark:bg-slate-900 p-6 text-center space-y-3 shadow-sm">
+          <p className="text-sm font-bold text-slate-900 dark:text-white">
+            This view could not be loaded cleanly
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+            {this.state.message}
+          </p>
+          <div className="flex items-center justify-center gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, message: '' })}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition cursor-pointer"
+            >
+              Retry Section
+            </button>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer"
+            >
+              Reload App
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export default function App() {
   useGlobalKeyboardShortcuts();
@@ -126,6 +173,7 @@ export default function App() {
 
         {/* Dynamic Section Views */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col gap-6">
+          <ModuleLoadErrorBoundary resetKey={`${activeView}:${activeDashboardTab}`}>
           <Suspense fallback={<ModuleLoadingFallback />}>
             {/* ========================================================= */}
             {/* SECTION 1: DASHBOARD & RESULTS (HOMEPAGE)                 */}
@@ -156,7 +204,14 @@ export default function App() {
                 </div>
               )}
 
-              {/* Tab 4: Retirement Readiness Check (Readiness Today + Suggested Retirement Age) */}
+              {/* Tab 4: Retirement Accounts (Per-Account Annual Roll-Forward Ledgers & Tie-Out Audit) */}
+              {activeDashboardTab === 'accounts' && (
+                <div role="tabpanel" id="dashboard-tabpanel-accounts" aria-labelledby="dashboard-tab-accounts" data-focus-zone="dashboard-content">
+                  <RetirementAccountsTabContent />
+                </div>
+              )}
+
+              {/* Tab 5: Retirement Readiness Check (Readiness Today + Suggested Retirement Age) */}
               {activeDashboardTab === 'readiness' && (
                 <div role="tabpanel" id="dashboard-tabpanel-readiness" aria-labelledby="dashboard-tab-readiness" data-focus-zone="dashboard-content">
                   <ReadinessCheckTabContent />
@@ -232,6 +287,7 @@ export default function App() {
             </div>
           )}
           </Suspense>
+          </ModuleLoadErrorBoundary>
         </main>
 
         {/* Scenario Comparison Modal (Lazy Loaded) */}

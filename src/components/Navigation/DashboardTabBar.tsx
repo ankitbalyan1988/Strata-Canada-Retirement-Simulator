@@ -9,7 +9,8 @@ import {
   ShieldAlert,
   Sparkles,
   ArrowRightLeft,
-  Target
+  Target,
+  Wallet
 } from 'lucide-react';
 
 interface TabItem {
@@ -45,6 +46,14 @@ const TABS: TabItem[] = [
     description: 'Year-by-year income, living expenses, potential savings & taxes',
     icon: ArrowRightLeft,
     accentColor: 'emerald'
+  },
+  {
+    id: 'accounts',
+    title: 'Retirement Accounts',
+    badge: 'Per-Account Ledgers',
+    description: 'Annual starting, contribution, withdrawal, interest & closing tie-out per account',
+    icon: Wallet,
+    accentColor: 'teal'
   },
   {
     id: 'readiness',

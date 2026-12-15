@@ -70,15 +70,25 @@ const CashFlowLedgerRow: React.FC<CashFlowLedgerRowProps> = React.memo(({
   const livingExpenses = yr.livingExpensesNominal ?? Math.max(0, (yr.targetSpendingNominal || 0) - rentMortgage);
   const debt = yr.debtPayment || 0;
   const eventOutflow = yr.lifeEventOutflow || 0;
-  const totalOutflow = livingExpenses + rentMortgage + debt + eventOutflow;
+  const totalContributions = (yr.rrspContribution || 0) + (yr.tfsaContribution || 0) + (yr.fhsaContribution || 0) + (yr.nonRegContribution || 0);
+  const employerMatch = yr.employerMatchContribution || 0;
+  const savingsOutflow = yr.outOfPocketContributions !== undefined
+    ? yr.outOfPocketContributions
+    : Math.max(0, totalContributions - employerMatch);
+  const totalOutflow = livingExpenses + rentMortgage + debt + eventOutflow + savingsOutflow;
   const taxes = yr.totalTaxPaid || 0;
-  const savings = (yr.rrspContribution || 0) + (yr.tfsaContribution || 0) + (yr.fhsaContribution || 0) + (yr.nonRegContribution || 0);
-  const netSurplus = yr.netSpendableCashflow !== undefined ? yr.netSpendableCashflow : (totalInflow - totalOutflow - taxes);
-  const discrScaled = !yr.isRetired && yr.discretionaryScaleFactor !== undefined && yr.discretionaryScaleFactor < 0.99;
-  const discrCutPct = discrScaled ? Math.round((1 - yr.discretionaryScaleFactor!) * 100) : 0;
   const bufferDrawTotal = yr.deficitBufferDrawTotal || 0;
   const hasBufferDraw = bufferDrawTotal > 1;
   const hasUnfundedShortfall = (yr.cashflowGap || 0) > 100;
+  const rawNetCashFlow = totalInflow - totalOutflow - taxes;
+  const netCashFlow = hasUnfundedShortfall
+    ? -(yr.cashflowGap || 0)
+    : Math.abs(rawNetCashFlow) <= 5
+    ? 0
+    : rawNetCashFlow;
+  const isSavingsPaused = !yr.isRetired && savingsOutflow <= 0 && (hasBufferDraw || hasUnfundedShortfall || earnedIncome > 0);
+  const discrScaled = !yr.isRetired && yr.discretionaryScaleFactor !== undefined && yr.discretionaryScaleFactor < 0.99;
+  const discrCutPct = discrScaled ? Math.round((1 - yr.discretionaryScaleFactor!) * 100) : 0;
   const bufferBreakdownTooltip = hasBufferDraw
     ? [
         yr.deficitBufferNonReg ? `Non-Reg: ${formatCur(yr.deficitBufferNonReg, false)}` : null,
@@ -235,13 +245,51 @@ const CashFlowLedgerRow: React.FC<CashFlowLedgerRowProps> = React.memo(({
         {formatCur(debt)}
       </td>
 
-      {/* Total Outflow */}
+      {/* Annual Savings / Contributions (Cash Outflow Deployed to Accounts) */}
+      <td
+        className={`py-2 px-3 text-right font-medium ${
+          isSavingsPaused
+            ? 'text-amber-700 dark:text-amber-300 bg-amber-50/40 dark:bg-amber-950/25'
+            : savingsOutflow > 0
+            ? 'text-teal-700 dark:text-teal-400'
+            : 'text-slate-400 dark:text-slate-500'
+        }`}
+        title={
+          isSavingsPaused
+            ? `No out-of-pocket investments deployed ($0) — cash flow constraints required 100% of available funds for living expenses, housing, debts & CRA taxes.${employerMatch > 0 ? ` (Employer match credited separately: ${formatCur(employerMatch, false)})` : ''}`
+            : savingsOutflow > 0
+            ? `Out-of-pocket deployed: ${formatCur(savingsOutflow, false)} | RRSP: ${formatCur(yr.rrspContribution, false)} | TFSA: ${formatCur(yr.tfsaContribution, false)} | FHSA: ${formatCur(yr.fhsaContribution, false)} | Non-Reg: ${formatCur(yr.nonRegContribution, false)}${employerMatch > 0 ? ` (includes ${formatCur(employerMatch, false)} employer match)` : ''}${yr.surplusSaved && yr.surplusSaved > 0 ? ` • ${formatCur(yr.surplusSaved, false)} surplus swept` : ''}`
+            : 'No contributions scheduled during retirement'
+        }
+      >
+        <div className="inline-flex flex-col items-end">
+          {isSavingsPaused ? (
+            <>
+              <span className="font-semibold">$0</span>
+              <span className="text-[9px] font-bold uppercase tracking-tight px-1 py-0.2 rounded bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 border border-amber-200/80 dark:border-amber-700/60 mt-0.5 whitespace-nowrap">
+                Paused
+              </span>
+            </>
+          ) : (
+            <>
+              <span>{formatCur(savingsOutflow)}</span>
+              {savingsOutflow > 0 && employerMatch > 0 && (
+                <span className="text-[9px] font-semibold px-1 py-0.2 rounded bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800/60 mt-0.5 whitespace-nowrap">
+                  +{formatCur(employerMatch, false)} match
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      </td>
+
+      {/* Total Outflow (Living + Rent/Mortgage + Debts + Life Events + Savings Deployed) */}
       <td
         className="py-2 px-3 text-right font-bold text-rose-700 dark:text-rose-400 bg-rose-50/30 dark:bg-rose-950/25 border-r border-slate-100 dark:border-slate-800"
         title={
           eventOutflow > 0
-            ? `Includes ${formatCur(eventOutflow, false)} discrete life event expense`
-            : undefined
+            ? `Living + Housing + Debts + Savings Deployed (${formatCur(savingsOutflow, false)}) + Life Event Expense (${formatCur(eventOutflow, false)})`
+            : `Living + Housing + Debts + Savings Deployed (${formatCur(savingsOutflow, false)})`
         }
       >
         {formatCur(totalOutflow, false)}
@@ -262,23 +310,13 @@ const CashFlowLedgerRow: React.FC<CashFlowLedgerRowProps> = React.memo(({
         {yr.marginalTaxRate ? `${(yr.marginalTaxRate * 100).toFixed(1)}%` : '0.0%'}
       </td>
 
-      {/* Savings */}
-      <td
-        className="py-2 px-3 text-right font-medium text-teal-700 dark:text-teal-400 border-r border-slate-100 dark:border-slate-800"
-        title={
-          yr.surplusSaved && yr.surplusSaved > 0
-            ? `RRSP: ${formatCur(yr.rrspContribution, false)} | TFSA: ${formatCur(yr.tfsaContribution, false)} | FHSA: ${formatCur(yr.fhsaContribution, false)} | Non-Reg: ${formatCur(yr.nonRegContribution, false)} (includes ${formatCur(yr.surplusSaved, false)} surplus swept to savings)`
-            : `RRSP: ${formatCur(yr.rrspContribution, false)} | TFSA: ${formatCur(yr.tfsaContribution, false)} | FHSA: ${formatCur(yr.fhsaContribution, false)} | Non-Reg: ${formatCur(yr.nonRegContribution, false)}`
-        }
-      >
-        {formatCur(savings)}
-      </td>
-
-      {/* Net Spendable Surplus */}
+      {/* Net Cash Flow (Inflow - All Outflows incl. Deployed Savings - CRA Tax) */}
       <td
         className={`py-2 px-3 text-right font-bold border-r border-slate-100 dark:border-slate-800 ${
-          hasUnfundedShortfall || netSurplus < -1
+          hasUnfundedShortfall || netCashFlow < -1
             ? 'text-rose-700 dark:text-rose-400 bg-rose-50/50 dark:bg-rose-950/35'
+            : netCashFlow === 0
+            ? 'text-slate-500 dark:text-slate-400 bg-slate-50/40 dark:bg-slate-800/25'
             : 'text-emerald-700 dark:text-emerald-400 bg-emerald-50/40 dark:bg-emerald-950/30'
         }`}
         title={
@@ -286,11 +324,13 @@ const CashFlowLedgerRow: React.FC<CashFlowLedgerRowProps> = React.memo(({
             ? `Unfunded cash flow shortfall of ${formatCur(yr.cashflowGap, false)} after exhausting selected buffer accounts`
             : hasBufferDraw
             ? `Cash flow deficit fully funded via buffer accounts (${bufferBreakdownTooltip})`
-            : undefined
+            : netCashFlow === 0
+            ? 'Balanced ($0 unallocated cash — all post-tax inflows accounted for across expenses, debts, taxes & deployed savings)'
+            : `Unallocated net cash surplus remaining after all outflows, deployed savings & CRA taxes`
         }
       >
         <div className="inline-flex flex-col items-end">
-          <span>{hasUnfundedShortfall ? `-${formatCur(yr.cashflowGap, false)}` : formatCur(netSurplus, false)}</span>
+          <span>{hasUnfundedShortfall ? `-${formatCur(yr.cashflowGap, false)}` : formatCur(netCashFlow, false)}</span>
           {hasUnfundedShortfall && (
             <span className="text-[9px] font-bold uppercase px-1 py-0.2 rounded bg-rose-600 text-white mt-0.5">
               Shortfall
@@ -420,11 +460,22 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFullscreen]);
 
+  // Prevent background page scrolling while ledger is expanded to fullscreen
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isFullscreen]);
+
   // Memoized phase & cashflow stress counts for filter tabs and summary banner
   const phaseCounts = useMemo(() => {
     let working = 0;
     let retirement = 0;
     let deficitOrBufferYears = 0;
+    let pausedSavingsWorkingYears = 0;
     let earlyDepletionStartAge: number | null = null;
     let totalEarlyBufferDraw = 0;
     let unfundedYears = 0;
@@ -437,7 +488,15 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
       }
       const hasBuf = (y.deficitBufferDrawTotal || 0) > 1;
       const hasGap = (y.cashflowGap || 0) > 100;
-      if (hasBuf || hasGap) {
+      const totContrib = (y.rrspContribution || 0) + (y.tfsaContribution || 0) + (y.fhsaContribution || 0) + (y.nonRegContribution || 0);
+      const outOfPocketSav = y.outOfPocketContributions !== undefined
+        ? y.outOfPocketContributions
+        : Math.max(0, totContrib - (y.employerMatchContribution || 0));
+      const isPausedWorkingYear = !y.isRetired && outOfPocketSav <= 0 && (hasBuf || hasGap || (y.employmentIncome || 0) > 0);
+      if (isPausedWorkingYear) {
+        pausedSavingsWorkingYears++;
+      }
+      if (hasBuf || hasGap || isPausedWorkingYear) {
         deficitOrBufferYears++;
       }
       if (y.isEarlyDepletionYear) {
@@ -453,6 +512,7 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
       working,
       retirement,
       deficitOrBufferYears,
+      pausedSavingsWorkingYears,
       earlyDepletionStartAge,
       totalEarlyBufferDraw,
       unfundedYears,
@@ -487,7 +547,12 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
         return yr.isRetired;
       }
       if (filterMode === 'deficits') {
-        return (yr.deficitBufferDrawTotal || 0) > 1 || (yr.cashflowGap || 0) > 100;
+        const totContrib = (yr.rrspContribution || 0) + (yr.tfsaContribution || 0) + (yr.fhsaContribution || 0) + (yr.nonRegContribution || 0);
+        const outOfPocketSav = yr.outOfPocketContributions !== undefined
+          ? yr.outOfPocketContributions
+          : Math.max(0, totContrib - (yr.employerMatchContribution || 0));
+        const isPaused = !yr.isRetired && outOfPocketSav <= 0 && ((yr.employmentIncome || 0) > 0 || (yr.deficitBufferDrawTotal || 0) > 1 || (yr.cashflowGap || 0) > 100);
+        return (yr.deficitBufferDrawTotal || 0) > 1 || (yr.cashflowGap || 0) > 100 || isPaused;
       }
       if (filterMode === 'milestones') {
         const isStart = yr.age === firstAge;
@@ -531,10 +596,15 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
       const living = yr.livingExpensesNominal ?? Math.max(0, (yr.targetSpendingNominal || 0) - rentMort);
       const dbt = yr.debtPayment || 0;
       const evOut = yr.lifeEventOutflow || 0;
-      const outflow = living + rentMort + dbt + evOut;
+      const totContrib = (yr.rrspContribution || 0) + (yr.tfsaContribution || 0) + (yr.fhsaContribution || 0) + (yr.nonRegContribution || 0);
+      const sav = yr.outOfPocketContributions !== undefined
+        ? yr.outOfPocketContributions
+        : Math.max(0, totContrib - (yr.employerMatchContribution || 0));
+      const outflow = living + rentMort + dbt + evOut + sav;
       const tax = yr.totalTaxPaid || 0;
-      const sav = (yr.rrspContribution || 0) + (yr.tfsaContribution || 0) + (yr.fhsaContribution || 0) + (yr.nonRegContribution || 0);
-      const surplus = inflow - outflow - tax;
+      const hasGap = (yr.cashflowGap || 0) > 100;
+      const rawNet = inflow - outflow - tax;
+      const netFlow = hasGap ? -(yr.cashflowGap || 0) : Math.abs(rawNet) <= 5 ? 0 : rawNet;
 
       totalSalary += sal;
       totalPensions += pen;
@@ -546,7 +616,7 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
       totalOutflows += outflow;
       totalTax += tax;
       totalSavings += sav;
-      totalNetSurplus += surplus;
+      totalNetSurplus += netFlow;
       totalTaxableIncome += (yr.taxableIncome || 0);
     });
 
@@ -603,16 +673,16 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
   return (
     <div
       ref={tableContainerRef}
-      className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm transition-all duration-200 ${
+      className={`bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 shadow-sm transition-all duration-200 ${
         isFullscreen
-          ? 'fixed inset-0 z-50 rounded-none overflow-y-auto p-6 bg-slate-50 dark:bg-[#0B0F17]'
-          : 'p-5 sm:p-6'
+          ? 'fixed inset-0 z-50 h-dvh w-screen rounded-none border-0 flex flex-col overflow-hidden p-4 sm:p-6 bg-slate-50 dark:bg-[#0B0F17]'
+          : 'rounded-2xl border p-5 sm:p-6'
       }`}
     >
       {/* Table Top Controls & Metadata Header */}
       <div
-        className={`flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 ${
-          isCollapsed ? '' : 'pb-5 border-b border-slate-100 dark:border-slate-800'
+        className={`shrink-0 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 ${
+          isCollapsed ? '' : 'pb-4 sm:pb-5 border-b border-slate-100 dark:border-slate-800'
         }`}
       >
         <div>
@@ -706,7 +776,7 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
       {/* Cash Flow Deficit & Buffer Depletion Alert Strip */}
       {phaseCounts.deficitOrBufferYears > 0 && (
         <div
-          className={`mt-4 rounded-xl border px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs ${
+          className={`shrink-0 mt-3 sm:mt-4 rounded-xl border px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs ${
             phaseCounts.unfundedYears > 0
               ? 'bg-rose-50/70 dark:bg-rose-950/25 border-rose-200 dark:border-rose-800/70 text-rose-900 dark:text-rose-200'
               : 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-200 dark:border-amber-800/70 text-amber-900 dark:text-amber-200'
@@ -723,6 +793,14 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
                     {activeBufferOrder.length > 0 ? activeBufferOrder.map(getBufferAccountLabel).join(' → ') : 'No buffers'}
                   </span>
                   .{' '}
+                </span>
+              )}
+              {phaseCounts.pausedSavingsWorkingYears > 0 && (
+                <span>
+                  <strong className="text-amber-800 dark:text-amber-300">
+                    Contributions paused ($0 invested) in {phaseCounts.pausedSavingsWorkingYears} working {phaseCounts.pausedSavingsWorkingYears === 1 ? 'year' : 'years'}
+                  </strong>{' '}
+                  due to cash flow constraints.{' '}
                 </span>
               )}
               {phaseCounts.unfundedYears > 0 && (
@@ -750,7 +828,7 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
       )}
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-4 pb-4">
+      <div className="shrink-0 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-3 sm:pt-4 pb-3 sm:pb-4">
         {/* Filter Tabs */}
         <div className="flex items-center p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl border border-slate-200/60 dark:border-slate-700/80 text-xs overflow-x-auto scrollbar-none">
           <button
@@ -836,7 +914,11 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
       </div>
 
       {/* Table Container */}
-      <div className="relative overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 max-h-[640px] shadow-2xs">
+      <div
+        className={`relative overflow-auto rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs ${
+          isFullscreen ? 'flex-1 min-h-0' : 'max-h-[640px]'
+        }`}
+      >
         <table className="w-full text-xs text-left border-collapse">
           {/* Header Row */}
           <thead className="bg-slate-900 dark:bg-slate-950 text-white sticky top-0 z-20 shadow-xs text-[11px] font-semibold tracking-wider uppercase select-none">
@@ -848,20 +930,17 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
               <th colSpan={4} className="py-2 px-3 text-center bg-indigo-950/70 border-r border-slate-800 text-indigo-200 font-bold">
                 Cash Inflows (Income & Withdrawals)
               </th>
-              <th colSpan={4} className="py-2 px-3 text-center bg-rose-950/70 border-r border-slate-800 text-rose-200 font-bold">
-                Cash Outflows (Living, Housing & Debt)
+              <th colSpan={5} className="py-2 px-3 text-center bg-rose-950/70 border-r border-slate-800 text-rose-200 font-bold">
+                Cash Outflows (Living, Housing, Debt &amp; Savings)
               </th>
               <th colSpan={3} className="py-2 px-3 text-center bg-purple-950/70 border-r border-slate-800 text-purple-200 font-bold">
-                CRA Taxes & Rates
-              </th>
-              <th colSpan={1} className="py-2 px-3 text-center bg-teal-950/70 border-r border-slate-800 text-teal-200 font-bold">
-                Savings
+                CRA Taxes &amp; Rates
               </th>
               <th colSpan={1} className="py-2 px-3 text-center bg-emerald-950/80 border-r border-slate-800 text-emerald-200 font-bold">
                 Net Position
               </th>
               <th colSpan={1} className="py-2 px-3 text-center bg-slate-950/80 text-slate-300 font-bold">
-                Milestones & Events
+                Milestones &amp; Events
               </th>
             </tr>
             {/* Column specific header */}
@@ -872,7 +951,7 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
 
               {/* Inflow breakdown */}
               <th className="py-2.5 px-3 text-right font-medium text-indigo-100">Salary / Earned</th>
-              <th className="py-2.5 px-3 text-right font-medium text-indigo-100">CPP & OAS</th>
+              <th className="py-2.5 px-3 text-right font-medium text-indigo-100">CPP &amp; OAS</th>
               <th className="py-2.5 px-3 text-right font-medium text-indigo-100">Portfolio Draw</th>
               <th className="py-2.5 px-3 text-right font-bold text-emerald-300 bg-slate-800/60 border-r border-slate-800">
                 Total Inflow
@@ -882,7 +961,16 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
               <th className="py-2.5 px-3 text-right font-medium text-rose-100">Living Exp.</th>
               <th className="py-2.5 px-3 text-right font-medium text-blue-200">Rent / Mort.</th>
               <th className="py-2.5 px-3 text-right font-medium text-orange-200">Debts</th>
-              <th className="py-2.5 px-3 text-right font-bold text-rose-300 bg-slate-800/60 border-r border-slate-800">
+              <th
+                className="py-2.5 px-3 text-right font-medium text-teal-200"
+                title="Annual out-of-pocket contributions & surplus deployed into RRSP, FHSA, TFSA & Non-Registered accounts (shows Paused when $0 is invested in a working year due to cash flow pressure)"
+              >
+                Savings / Contribs
+              </th>
+              <th
+                className="py-2.5 px-3 text-right font-bold text-rose-300 bg-slate-800/60 border-r border-slate-800"
+                title="Total Cash Outflow = Living Exp. + Rent/Mort. + Debts + Life Events + Savings Deployed"
+              >
                 Total Outflow
               </th>
 
@@ -891,14 +979,12 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
               <th className="py-2.5 px-2.5 text-center font-medium text-purple-300">Effective %</th>
               <th className="py-2.5 px-2.5 text-center font-medium text-purple-300 border-r border-slate-800">Marginal %</th>
 
-              {/* Savings */}
-              <th className="py-2.5 px-3 text-right font-medium text-teal-200 border-r border-slate-800" title="Planned contributions plus post-outflow surplus swept into RRSP, FHSA, TFSA & Non-Reg">
-                Total Savings
-              </th>
-
-              {/* Net Surplus */}
-              <th className="py-2.5 px-3 text-right font-bold text-emerald-300 bg-emerald-950/40 border-r border-slate-800" title="Inflow - Total Outflow - CRA Tax Paid (surplus automatically allocated into savings)">
-                Post-Tax Surplus
+              {/* Net Cash Flow */}
+              <th
+                className="py-2.5 px-3 text-right font-bold text-emerald-300 bg-emerald-950/40 border-r border-slate-800"
+                title="Total Inflow - Total Outflow (incl. Deployed Savings) - CRA Tax Paid"
+              >
+                Net Cash Flow
               </th>
 
               {/* Notes */}
@@ -944,7 +1030,7 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
 
           {/* Table Footer Totals */}
           {filteredData.length > 0 && (
-            <tfoot className="bg-slate-100 dark:bg-slate-800/95 border-t-2 border-slate-300 dark:border-slate-700 font-bold text-slate-900 dark:text-white sticky bottom-0 z-10 shadow-md">
+            <tfoot className="bg-slate-100 dark:bg-slate-800 border-t-2 border-slate-300 dark:border-slate-700 font-bold text-slate-900 dark:text-white sticky bottom-0 z-10 shadow-md">
               <tr className="border-b-2 border-slate-900 dark:border-slate-600">
                 <td colSpan={3} className="py-3 px-3 text-left font-black tracking-wider text-slate-900 dark:text-white border-r border-slate-300 dark:border-slate-700 uppercase text-[10px]">
                   CUMULATIVE TOTALS
@@ -985,7 +1071,12 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
                   {formatCur(summaryTotals.totalDebt, false)}
                 </td>
 
-                {/* Total Outflow */}
+                {/* Savings / Contributions Deployed */}
+                <td className="py-3 px-3 text-right text-teal-800 dark:text-teal-300">
+                  {formatCur(summaryTotals.totalSavings, false)}
+                </td>
+
+                {/* Total Outflow (incl. Deployed Savings) */}
                 <td className="py-3 px-3 text-right text-rose-800 dark:text-rose-300 bg-rose-100/60 dark:bg-rose-950/50 border-r border-slate-300 dark:border-slate-700">
                   {formatCur(summaryTotals.totalOutflows, false)}
                 </td>
@@ -1005,12 +1096,7 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
                   -
                 </td>
 
-                {/* Savings */}
-                <td className="py-3 px-3 text-right text-teal-800 dark:text-teal-300 border-r border-slate-300 dark:border-slate-700">
-                  {formatCur(summaryTotals.totalSavings, false)}
-                </td>
-
-                {/* Net Spendable Surplus */}
+                {/* Net Cash Flow */}
                 <td className={`py-3 px-3 text-right font-black border-r border-slate-300 dark:border-slate-700 ${
                   summaryTotals.totalNetSurplus >= 0
                     ? 'text-emerald-800 dark:text-emerald-300 bg-emerald-100/70 dark:bg-emerald-950/60'
@@ -1030,7 +1116,7 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
       </div>
 
       {/* Audit & Compliance Footer Notice */}
-      <div className="mt-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[11px] text-slate-400 dark:text-slate-500 px-1">
+      <div className="shrink-0 mt-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[11px] text-slate-400 dark:text-slate-500 px-1">
         <div className="flex items-center gap-1.5">
           <Sparkles className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
           <span>Excel export preserves native SUM, difference, and IF logic formulas with audit-grade double borders.</span>

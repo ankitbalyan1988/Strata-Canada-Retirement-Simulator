@@ -11,6 +11,7 @@ import {
 import { generateEstateMilestoneLedger, DEFAULT_ESTATE_INPUTS } from './estatePlanning';
 import { calculateExpatRetirementPlan } from './expatSimulator';
 import { DEFAULT_EXPAT_INPUTS } from './expatCountries';
+import { appendAccountLedgerSheetsToWorkbook } from './accountsExcelExport';
 
 export interface ExcelExportOptions {
   data: YearSimulationResult[];
@@ -1947,9 +1948,14 @@ export function populateStressTestLedgerSheet(
 }
 
 /**
- * Overall Master Comprehensive Export:
- * Exports the Annual Simulation Ledger, Estate Planning Ledger, 6 Macro Stress Test Ledgers,
- * and Expat Planning Ledger all in one organized Excel (.xlsx) workbook with clearly labelled tabs.
+ * Overall Master Comprehensive Export ("Export All (Excel)"):
+ * Exports every ledger for ALL modelled years as distinct tabs in the exact order:
+ * 1. Annual Simulation Ledger
+ * 2. Cash Flow Ledger
+ * 3. Individual Account Ledgers (RRSP/RRIF, TFSA, FHSA, Non-Registered & custom sub-accounts)
+ * 4. Stress Test Ledgers (6 historical macro/longevity scenarios)
+ * 5. Estate Planning Ledger
+ * 6. Expat Planning Ledger
  */
 export async function exportMasterComprehensiveExcel({
   inputs,
@@ -1970,8 +1976,8 @@ export async function exportMasterComprehensiveExcel({
   const safeClient = clientName ? `${clientName.replace(/[^a-zA-Z0-9_-]/g, '_')}_` : '';
   const todayStr = new Date().toLocaleDateString('en-CA');
 
-  // 1. Tab: Annual Simulation Ledger
-  await emitExcelProgress('Calculating tax liabilities & annual simulation ledger...');
+  // 1. Tab: Annual Simulation Ledger (all modelled years)
+  await emitExcelProgress('Generating Annual Simulation Ledger (all modelled years)...');
   const wsSim = workbook.addWorksheet('Annual Simulation Ledger', {
     views: [{ state: 'frozen', ySplit: 5, showGridLines: true }]
   });
@@ -1986,30 +1992,28 @@ export async function exportMasterComprehensiveExcel({
       : 'Strata — Canadian Wealth & Retirement Simulation Annual Ledger'
   });
 
-  // 2. Tab: Estate Planning Ledger
-  await emitExcelProgress('Generating investment & estate terminal tax schedules...');
-  const effEstateInputs: EstatePlanningInputs = estateInputs || {
-    ...DEFAULT_ESTATE_INPUTS,
-    passingAge: inputs.lifeExpectancy || 85,
-    hasNextOfKin: inputs.maritalStatus === 'married' || Boolean(inputs.spouse),
-    kinCategory: (inputs.maritalStatus === 'married' || Boolean(inputs.spouse)) ? 'spouse' : 'children'
-  };
-  const estateRows = generateEstateMilestoneLedger(effEstateInputs, inputs, yearlyResults);
-  const wsEstate = workbook.addWorksheet('Estate Planning Ledger', {
+  // 2. Tab: Cash Flow Ledger (all modelled years)
+  await emitExcelProgress('Generating Cash Flow Ledger (all modelled years)...');
+  const wsCashFlow = workbook.addWorksheet('Cash Flow Ledger', {
     views: [{ state: 'frozen', ySplit: 5, showGridLines: true }]
   });
-  populateEstateLedgerSheet(wsEstate, {
-    data: estateRows,
+  populateCashFlowLedgerSheet(wsCashFlow, {
+    data: yearlyResults,
     filterMode: 'all',
-    passingAge: effEstateInputs.passingAge,
     retirementAge: inputs.retirementAge,
     province: inputs.province,
-    inputs,
-    estateInputs: effEstateInputs
+    inputs
   });
 
-  // 3. Tabs: The Different Historical Stress Test Ledgers
-  await emitExcelProgress('Generating 6 historical crash & inflation stress schedules...');
+  // 3. Tabs: Individual Account Roll-Forward Ledgers (all modelled years)
+  await emitExcelProgress('Generating individual retirement account roll-forward ledgers...');
+  appendAccountLedgerSheetsToWorkbook(workbook, inputs, yearlyResults, {
+    includeConsolidated: false,
+    tabPrefix: 'Account - '
+  });
+
+  // 4. Tabs: Stress Test Ledgers (6 historical crash & inflation stress schedules, all modelled years)
+  await emitExcelProgress('Generating 6 historical crash & inflation stress test ledgers...');
   const scenarioTabNames: Record<string, string> = {
     gfc_2008: 'Stress - 2008 Crisis',
     stagflation_1973: 'Stress - 1970s Stagflation',
@@ -2035,8 +2039,30 @@ export async function exportMasterComprehensiveExcel({
     });
   }
 
-  // 4. Tab: Expat Planning Ledger
-  await emitExcelProgress('Compiling expat departure & cross-border tax worksheets...');
+  // 5. Tab: Estate Planning Ledger (all modelled years)
+  await emitExcelProgress('Generating Estate Planning Ledger (all modelled years)...');
+  const effEstateInputs: EstatePlanningInputs = estateInputs || {
+    ...DEFAULT_ESTATE_INPUTS,
+    passingAge: inputs.lifeExpectancy || 85,
+    hasNextOfKin: inputs.maritalStatus === 'married' || Boolean(inputs.spouse),
+    kinCategory: (inputs.maritalStatus === 'married' || Boolean(inputs.spouse)) ? 'spouse' : 'children'
+  };
+  const estateRows = generateEstateMilestoneLedger(effEstateInputs, inputs, yearlyResults);
+  const wsEstate = workbook.addWorksheet('Estate Planning Ledger', {
+    views: [{ state: 'frozen', ySplit: 5, showGridLines: true }]
+  });
+  populateEstateLedgerSheet(wsEstate, {
+    data: estateRows,
+    filterMode: 'all',
+    passingAge: effEstateInputs.passingAge,
+    retirementAge: inputs.retirementAge,
+    province: inputs.province,
+    inputs,
+    estateInputs: effEstateInputs
+  });
+
+  // 6. Tab: Expat Planning Ledger (all modelled years)
+  await emitExcelProgress('Compiling Expat Planning Ledger (all modelled years)...');
   const effExpatInputs: ExpatInputs = expatInputs || inputs.expat || DEFAULT_EXPAT_INPUTS;
   const expatSummary = calculateExpatRetirementPlan(effExpatInputs, inputs, yearlyResults, summary);
   const wsExpat = workbook.addWorksheet('Expat Planning Ledger', {
@@ -2147,20 +2173,7 @@ export async function exportMasterComprehensiveExcel({
     expatInputs: effExpatInputs
   });
 
-  // 5. Tab: Current and Projected Cash Flows
-  await emitExcelProgress('Formatting workbook cash flow sheets, styles & live formulas...');
-  const wsCashFlow = workbook.addWorksheet('Cash Flow Projections', {
-    views: [{ state: 'frozen', ySplit: 5, showGridLines: true }]
-  });
-  populateCashFlowLedgerSheet(wsCashFlow, {
-    data: yearlyResults,
-    filterMode: 'all',
-    retirementAge: inputs.retirementAge,
-    province: inputs.province,
-    inputs
-  });
-
-  // 6. Download Master Unified Workbook
+  // Download Master Unified Workbook
   await downloadWorkbook(workbook, `Strata_${safeClient}Comprehensive_Wealth_Plan_Master_Ledger_${todayStr}.xlsx`);
 }
 
@@ -2197,12 +2210,12 @@ export function populateCashFlowLedgerSheet(
     { key: 'livingExpenses', width: 18 },    // Col H: Living Expenses
     { key: 'rentOrMortgage', width: 18 },    // Col I: Rent / Mortgage
     { key: 'debtPayments', width: 16 },      // Col J: Debt Payments
-    { key: 'totalOutflow', width: 20 },      // Col K: Total Outflow (FORMULA: =SUM(H:J))
-    { key: 'taxPaid', width: 17 },           // Col L: Tax Paid
-    { key: 'effTaxRate', width: 15 },        // Col M: Effective Tax %
-    { key: 'margTaxRate', width: 15 },       // Col N: Marginal Tax %
-    { key: 'savings', width: 18 },           // Col O: Registered & Total Savings
-    { key: 'netSurplus', width: 22 },        // Col P: Post-Tax Cash Surplus (FORMULA: =G-K-L)
+    { key: 'savingsOutflow', width: 20 },    // Col K: Annual Savings / Contributions Deployed (Outflow)
+    { key: 'totalOutflow', width: 20 },      // Col L: Total Outflow (FORMULA: =SUM(H:K))
+    { key: 'taxPaid', width: 17 },           // Col M: Tax Paid
+    { key: 'effTaxRate', width: 15 },        // Col N: Effective Tax %
+    { key: 'margTaxRate', width: 15 },       // Col O: Marginal Tax %
+    { key: 'netSurplus', width: 22 },        // Col P: Net Cash Flow (FORMULA: =G-L-M)
     { key: 'notes', width: 46 }              // Col Q: Milestones & Notes
   ];
 
@@ -2243,7 +2256,7 @@ export function populateCashFlowLedgerSheet(
   // Note row 4
   worksheet.mergeCells('A4:Q4');
   const noteCell = worksheet.getCell('A4');
-  noteCell.value = '[NOTE] Strata Cash Flow Ledger: Inflows reflect earned salaries, CPP, OAS, and portfolio drawdowns. Total Inflow =SUM(D:F), Total Outflow =SUM(H:J), and Post-Tax Surplus =G-K-L feature dynamic Excel accounting formulas.';
+  noteCell.value = '[NOTE] Strata Cash Flow Ledger: Inflows reflect earned salaries, CPP, OAS, and portfolio drawdowns. Total Inflow =SUM(D:F), Total Outflow =SUM(H:K) (including out-of-pocket Savings/Contributions deployed to accounts), and Net Cash Flow =G-L-M feature dynamic Excel accounting formulas.';
   noteCell.font = { name: 'Calibri', size: 9, italic: true, color: { argb: 'FF0369A1' } };
   noteCell.fill = {
     type: 'pattern',
@@ -2262,16 +2275,16 @@ export function populateCashFlowLedgerSheet(
     'Employment Salary ($)',
     'CPP & OAS Pensions ($)',
     'Portfolio Withdrawals ($)',
-    'Total Cash Inflows ($)',    // Col G - Header Emerald FF047857
+    'Total Cash Inflows ($)',    // Col G - Header Emerald FF065F46
     'Living Expenses ($)',
     'Rent / Mortgage ($)',
     'Debt Payments ($)',
-    'Total Outflows ($)',        // Col K - Header Amber FFB45309
-    'CRA Income Tax ($)',        // Col L - Header Rose FFE11D48
+    'Savings / Contribs ($)',    // Col K - Annual Savings Deployed (Cash Outflow)
+    'Total Outflows ($)',        // Col L - Header Amber FFB45309
+    'CRA Income Tax ($)',        // Col M - Header Rose FF9F1239
     'Effective Tax Rate',
     'Marginal Tax Bracket',
-    'Total Savings Added ($)',
-    'Post-Tax Cash Surplus ($)', // Col P - Header Deep Navy FF1E3A8A
+    'Net Cash Flow ($)',         // Col P - Header Deep Navy FF1E3A8A
     'Milestones & Strategic Notes'
   ];
 
@@ -2284,15 +2297,17 @@ export function populateCashFlowLedgerSheet(
     cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
     cell.alignment = {
       vertical: 'middle',
-      horizontal: colNumber <= 3 || colNumber === 13 || colNumber === 14 ? 'center' : colNumber === 17 ? 'left' : 'right',
+      horizontal: colNumber <= 3 || colNumber === 14 || colNumber === 15 ? 'center' : colNumber === 17 ? 'left' : 'right',
       wrapText: true
     };
 
     if (colNumber === 7) {
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF065F46' } }; // Emerald 800
     } else if (colNumber === 11) {
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB45309' } }; // Amber 700
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F766E' } }; // Teal 700
     } else if (colNumber === 12) {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB45309' } }; // Amber 700
+    } else if (colNumber === 13) {
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF9F1239' } }; // Rose 800
     } else if (colNumber === 16) {
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } }; // Deep Navy
@@ -2326,8 +2341,12 @@ export function populateCashFlowLedgerSheet(
     const rentMortVal = Math.round(row.rentOrMortgagePayment ?? 0);
     const livingExpVal = Math.round(row.livingExpensesNominal ?? Math.max(0, row.targetSpendingNominal - rentMortVal));
     const debtVal = Math.round(row.debtPayment || 0);
-    const totalInflowVal = Math.round(row.employmentIncome + row.cppIncome + row.oasNetIncome + row.totalWithdrawals);
-    const totalOutflowVal = livingExpVal + rentMortVal + debtVal;
+    const totalContribVal = Math.round(row.rrspContribution + row.tfsaContribution + row.fhsaContribution + row.nonRegContribution);
+    const savingsOutflowVal = row.outOfPocketContributions !== undefined
+      ? Math.round(row.outOfPocketContributions)
+      : Math.max(0, totalContribVal - Math.round(row.employerMatchContribution || 0));
+    const totalInflowVal = Math.round(row.employmentIncome + row.cppIncome + row.oasNetIncome + row.totalWithdrawals + (row.lifeEventInflow || 0));
+    const totalOutflowVal = livingExpVal + rentMortVal + debtVal + savingsOutflowVal;
 
     // Col A: Age
     const cellA = dataRow.getCell(1);
@@ -2402,54 +2421,58 @@ export function populateCashFlowLedgerSheet(
     cellJ.alignment = { vertical: 'middle', horizontal: 'right' };
     cellJ.font = { name: 'Calibri', size: 10, color: { argb: 'FFEA580C' } };
 
-    // Col K: Total Outflow (Formula: =SUM(H:J))
+    // Col K: Annual Savings / Contributions Deployed (Cash Outflow)
     const cellK = dataRow.getCell(11);
-    cellK.value = {
-      formula: `SUM(H${currentRowNumber}:J${currentRowNumber})`,
-      result: totalOutflowVal
-    };
+    cellK.value = savingsOutflowVal;
     cellK.numFmt = currencyFormat;
     cellK.alignment = { vertical: 'middle', horizontal: 'right' };
-    cellK.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF9A3412' } };
+    cellK.font = {
+      name: 'Calibri',
+      size: 10,
+      color: { argb: !row.isRetired && savingsOutflowVal === 0 ? 'FFD97706' : 'FF0F766E' }
+    };
 
-    // Col L: Tax Paid
+    // Col L: Total Outflow (Formula: =SUM(H:K))
     const cellL = dataRow.getCell(12);
-    cellL.value = Math.round(row.totalTaxPaid);
+    cellL.value = {
+      formula: `SUM(H${currentRowNumber}:K${currentRowNumber})`,
+      result: totalOutflowVal
+    };
     cellL.numFmt = currencyFormat;
     cellL.alignment = { vertical: 'middle', horizontal: 'right' };
-    cellL.font = { name: 'Calibri', size: 10, color: { argb: 'FFE11D48' } };
+    cellL.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF9A3412' } };
 
-    // Col M: Effective Tax Rate
+    // Col M: Tax Paid
     const cellM = dataRow.getCell(13);
-    cellM.value = row.effectiveTaxRate;
-    cellM.numFmt = percentFormat;
-    cellM.alignment = { vertical: 'middle', horizontal: 'center' };
-    cellM.font = { name: 'Calibri', size: 10 };
+    cellM.value = Math.round(row.totalTaxPaid);
+    cellM.numFmt = currencyFormat;
+    cellM.alignment = { vertical: 'middle', horizontal: 'right' };
+    cellM.font = { name: 'Calibri', size: 10, color: { argb: 'FFE11D48' } };
 
-    // Col N: Marginal Tax Rate
+    // Col N: Effective Tax Rate
     const cellN = dataRow.getCell(14);
-    cellN.value = row.marginalTaxRate;
+    cellN.value = row.effectiveTaxRate;
     cellN.numFmt = percentFormat;
     cellN.alignment = { vertical: 'middle', horizontal: 'center' };
     cellN.font = { name: 'Calibri', size: 10 };
 
-    // Col O: Registered & Total Savings
+    // Col O: Marginal Tax Rate
     const cellO = dataRow.getCell(15);
-    const savings = Math.round(row.rrspContribution + row.tfsaContribution + row.fhsaContribution + row.nonRegContribution);
-    cellO.value = savings;
-    cellO.numFmt = currencyFormat;
-    cellO.alignment = { vertical: 'middle', horizontal: 'right' };
-    cellO.font = { name: 'Calibri', size: 10, color: { argb: 'FF4F46E5' } };
+    cellO.value = row.marginalTaxRate;
+    cellO.numFmt = percentFormat;
+    cellO.alignment = { vertical: 'middle', horizontal: 'center' };
+    cellO.font = { name: 'Calibri', size: 10 };
 
-    // Col P: Post-Tax Cash Surplus (Formula: =G-K-L)
+    // Col P: Net Cash Flow (Formula: =G-L-M)
+    const netCashFlowVal = Math.round(totalInflowVal - totalOutflowVal - row.totalTaxPaid);
     const cellP = dataRow.getCell(16);
     cellP.value = {
-      formula: `G${currentRowNumber}-K${currentRowNumber}-L${currentRowNumber}`,
-      result: Math.round(totalInflowVal - totalOutflowVal - row.totalTaxPaid)
+      formula: `G${currentRowNumber}-L${currentRowNumber}-M${currentRowNumber}`,
+      result: Math.abs(netCashFlowVal) <= 5 ? 0 : netCashFlowVal
     };
     cellP.numFmt = currencyFormat;
     cellP.alignment = { vertical: 'middle', horizontal: 'right' };
-    cellP.font = { name: 'Calibri', size: 10, bold: true, color: { argb: row.netSpendableCashflow >= 0 ? 'FF059669' : 'FFE11D48' } };
+    cellP.font = { name: 'Calibri', size: 10, bold: true, color: { argb: netCashFlowVal >= -5 ? 'FF059669' : 'FFE11D48' } };
 
     // Col Q: Notes
     const cellQ = dataRow.getCell(17);
@@ -2520,14 +2543,14 @@ export function populateCashFlowLedgerSheet(
     totalRow.getCell(12).value = { formula: `SUM(L${firstDataRow}:L${lastDataRow})` };
     totalRow.getCell(12).numFmt = currencyFormat;
 
-    totalRow.getCell(13).value = { formula: `AVERAGE(M${firstDataRow}:M${lastDataRow})` };
-    totalRow.getCell(13).numFmt = percentFormat;
+    totalRow.getCell(13).value = { formula: `SUM(M${firstDataRow}:M${lastDataRow})` };
+    totalRow.getCell(13).numFmt = currencyFormat;
 
     totalRow.getCell(14).value = { formula: `AVERAGE(N${firstDataRow}:N${lastDataRow})` };
     totalRow.getCell(14).numFmt = percentFormat;
 
-    totalRow.getCell(15).value = { formula: `SUM(O${firstDataRow}:O${lastDataRow})` };
-    totalRow.getCell(15).numFmt = currencyFormat;
+    totalRow.getCell(15).value = { formula: `AVERAGE(O${firstDataRow}:O${lastDataRow})` };
+    totalRow.getCell(15).numFmt = percentFormat;
 
     totalRow.getCell(16).value = { formula: `SUM(P${firstDataRow}:P${lastDataRow})` };
     totalRow.getCell(16).numFmt = currencyFormat;

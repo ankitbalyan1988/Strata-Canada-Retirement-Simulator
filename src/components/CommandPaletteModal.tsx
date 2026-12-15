@@ -25,7 +25,8 @@ import {
   Apple,
   Keyboard,
   Target,
-  Sparkles
+  Sparkles,
+  Wallet
 } from 'lucide-react';
 import { useSimulationStore, AppView, DashboardTab } from '../store/useSimulationStore';
 import { isMacPlatform } from '../utils/keyboardShortcuts';
@@ -132,6 +133,22 @@ export const CommandPaletteModal: React.FC = () => {
         }
       },
       {
+        id: 'tab_accounts',
+        title: 'Retirement Accounts',
+        subtitle: 'Annual per-account roll-forward ledgers (starting, contributions, withdrawals, interest, closing)',
+        category: 'Dashboard Tabs',
+        icon: Wallet,
+        iconBg: 'bg-cyan-50 dark:bg-cyan-950/60',
+        iconColor: 'text-cyan-600 dark:text-cyan-400',
+        shortcutMac: '⌘4',
+        shortcutWin: 'Ctrl+4',
+        keywords: ['accounts', 'rrsp', 'rrif', 'tfsa', 'fhsa', 'non-registered', 'ledger', 'interest', 'rollforward', 'reconcile'],
+        action: () => {
+          setActiveView('dashboard');
+          setActiveDashboardTab('accounts');
+        }
+      },
+      {
         id: 'tab_readiness',
         title: 'Retirement Readiness Check',
         subtitle: 'Retirement progress today & Monte Carlo suggested retirement age optimizer',
@@ -139,8 +156,8 @@ export const CommandPaletteModal: React.FC = () => {
         icon: Target,
         iconBg: 'bg-emerald-50 dark:bg-emerald-950/60',
         iconColor: 'text-emerald-600 dark:text-emerald-400',
-        shortcutMac: '⌘4',
-        shortcutWin: 'Ctrl+4',
+        shortcutMac: '⌘5',
+        shortcutWin: 'Ctrl+5',
         keywords: ['readiness', 'progress', 'suggested retirement age', 'optimizer', 'monte carlo', 'check'],
         action: () => {
           setActiveView('dashboard');
@@ -155,8 +172,8 @@ export const CommandPaletteModal: React.FC = () => {
         icon: ShieldAlert,
         iconBg: 'bg-rose-50 dark:bg-rose-950/60',
         iconColor: 'text-rose-600 dark:text-rose-400',
-        shortcutMac: '⌘5',
-        shortcutWin: 'Ctrl+5',
+        shortcutMac: '⌘6',
+        shortcutWin: 'Ctrl+6',
         keywords: ['crash', '1970', 'stagflation', 'dot-com', '2008', 'gfc', 'sequence', 'resilience'],
         action: () => {
           setActiveView('dashboard');
@@ -171,8 +188,8 @@ export const CommandPaletteModal: React.FC = () => {
         icon: Sliders,
         iconBg: 'bg-purple-50 dark:bg-purple-950/60',
         iconColor: 'text-purple-600 dark:text-purple-400',
-        shortcutMac: '⌘6',
-        shortcutWin: 'Ctrl+6',
+        shortcutMac: '⌘7',
+        shortcutWin: 'Ctrl+7',
         keywords: ['sensitivity', 'slider', 'returns', 'inflation', 'appreciation', 'scenarios'],
         action: () => {
           setActiveView('dashboard');
@@ -382,7 +399,7 @@ export const CommandPaletteModal: React.FC = () => {
               {
                 title: 'Exporting Master Excel Workbook',
                 processingSubtitle:
-                  'Compiling Annual Simulation, Estate, 6 Stress Tests, and Expat ledgers into multi-tab worksheets...',
+                  'Compiling Annual Simulation, Cash Flow, Individual Accounts, 6 Stress Tests, Estate, and Expat ledgers (all modelled years)...',
                 successMessage: 'Your Master Comprehensive Excel Workbook (.xlsx) has started downloading.'
               },
               async ({ exportMasterComprehensiveExcel }) => {

@@ -444,6 +444,8 @@ export interface YearSimulationResult {
   tfsaContribution: number;
   fhsaContribution: number;
   nonRegContribution: number;
+  employerMatchContribution?: number;
+  outOfPocketContributions?: number;
 
   // Withdrawals in retirement
   rrspWithdrawal: number;
@@ -513,6 +515,55 @@ export interface YearSimulationResult {
   deficitBufferRrsp?: number;
   deficitBufferRrspTax?: number;
   isEarlyDepletionYear?: boolean; // Pre-retirement year where existing accounts were depleted to fund a cashflow shortfall
+
+  // Penny-exact per-account annual roll-forward schedules (Starting + Contributions + Transfers - Withdrawals + Interest = Closing)
+  accountLedgers?: YearAccountLedgers;
+}
+
+export interface AccountAnnualRollforward {
+  startingBalance: number;
+  contributions: number;
+  transfersIn: number;
+  withdrawals: number;
+  interestEarned: number;
+  closingBalance: number;
+  employerMatch?: number;
+  bufferDraw?: number;
+  housingDraw?: number;
+  meltdownDraw?: number;
+  meltdownReinvestIn?: number;
+  fhsaRolloverIn?: number;
+  fhsaRolloverOut?: number;
+  homeSaleIn?: number;
+  retirementSurplusIn?: number;
+}
+
+export interface CustomNonRegAccountRollforward extends AccountAnnualRollforward {
+  id: string;
+  name: string;
+  category: NonRegAccountCategory;
+  expectedReturn: number;
+  gicCloseYear?: number;
+}
+
+export interface YearAccountLedgers {
+  rrsp: AccountAnnualRollforward;
+  tfsa: AccountAnnualRollforward;
+  fhsa: AccountAnnualRollforward;
+  nonReg: AccountAnnualRollforward;
+  primary?: {
+    rrsp: AccountAnnualRollforward;
+    tfsa: AccountAnnualRollforward;
+    fhsa: AccountAnnualRollforward;
+    nonReg: AccountAnnualRollforward;
+  };
+  spouse?: {
+    rrsp: AccountAnnualRollforward;
+    tfsa: AccountAnnualRollforward;
+    fhsa: AccountAnnualRollforward;
+    nonReg: AccountAnnualRollforward;
+  };
+  customNonReg?: CustomNonRegAccountRollforward[];
 }
 
 export interface SimulationSummary {

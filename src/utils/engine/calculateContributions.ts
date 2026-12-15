@@ -578,8 +578,8 @@ export function reconcilePreRetirementOutflowsAndSurplus(
     }
   };
 
-  // Run 2 convergence passes so tax reductions from additional RRSP/FHSA contributions also sweep cleanly
-  for (let pass = 0; pass < 2; pass++) {
+  // Run up to 6 convergence passes (breaks early once |remainingCash| <= $1) so RRSP/FHSA tax-deduction feedback settles cleanly
+  for (let pass = 0; pass < 6; pass++) {
     const plannedOutOfPocket =
       res.pEmployeeRrsp +
       res.pTfsaContrib +

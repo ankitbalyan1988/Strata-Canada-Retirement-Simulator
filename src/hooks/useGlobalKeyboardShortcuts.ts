@@ -105,24 +105,32 @@ export function useGlobalKeyboardShortcuts() {
           return;
         }
 
-        // Tab 4: Retirement Readiness Check (Cmd+4 / Ctrl+4)
+        // Tab 4: Retirement Accounts (Cmd+4 / Ctrl+4)
         if (e.key === '4') {
+          e.preventDefault();
+          setActiveView('dashboard');
+          setActiveDashboardTab('accounts');
+          return;
+        }
+
+        // Tab 5: Retirement Readiness Check (Cmd+5 / Ctrl+5)
+        if (e.key === '5') {
           e.preventDefault();
           setActiveView('dashboard');
           setActiveDashboardTab('readiness');
           return;
         }
 
-        // Tab 5: Plan Stress Test (Cmd+5 / Ctrl+5)
-        if (e.key === '5') {
+        // Tab 6: Plan Stress Test (Cmd+6 / Ctrl+6)
+        if (e.key === '6') {
           e.preventDefault();
           setActiveView('dashboard');
           setActiveDashboardTab('stresstest');
           return;
         }
 
-        // Tab 6: What-If Analysis (Cmd+6 / Ctrl+6)
-        if (e.key === '6') {
+        // Tab 7: What-If Analysis (Cmd+7 / Ctrl+7)
+        if (e.key === '7') {
           e.preventDefault();
           setActiveView('dashboard');
           setActiveDashboardTab('whatif');
