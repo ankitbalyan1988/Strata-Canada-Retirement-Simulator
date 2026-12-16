@@ -1,5 +1,5 @@
 import { CanadianProvince, RetirementInputs, SpouseInputs } from '../../types/retirement';
-import { calculateCanadianTax, calculateCppAnnualBenefit, calculateOasGrossBenefit, calculateOasClawback } from '../canadianTax';
+import { calculateProratedCanadianTax, calculateOasGrossBenefit, calculateProratedOasClawback } from '../canadianTax';
 import { calculatePersonCppAnnualBenefit } from '../cppCalculator';
 
 export interface GovernmentPensionsResult {
@@ -45,8 +45,12 @@ export function calculateGovernmentPensionsForYear(
   inputs: RetirementInputs,
   isCouple: boolean,
   spouse: SpouseInputs | undefined,
-  inflationFactor: number
+  inflationFactor: number,
+  yearFraction: number = 1
 ): GovernmentPensionsResult {
+  if (yearFraction <= 0) {
+    return { pCppIncome: 0, sCppIncome: 0, pGrossOas: 0, sGrossOas: 0 };
+  }
   let pCppIncome = 0;
   let sCppIncome = 0;
   let pGrossOas = 0;
@@ -95,10 +99,10 @@ export function calculateGovernmentPensionsForYear(
   }
 
   return {
-    pCppIncome,
-    sCppIncome,
-    pGrossOas,
-    sGrossOas
+    pCppIncome: pCppIncome * yearFraction,
+    sCppIncome: sCppIncome * yearFraction,
+    pGrossOas: pGrossOas * yearFraction,
+    sGrossOas: sGrossOas * yearFraction
   };
 }
 
@@ -116,7 +120,8 @@ export function calculateRetirementTaxesAndCashflow(
   province: CanadianProvince,
   isCouple: boolean,
   spouse: SpouseInputs | undefined,
-  inflationFactor: number
+  inflationFactor: number,
+  yearFraction: number = 1
 ): RetirementTaxesAndCashflowResult {
   const notes: string[] = [];
 
@@ -134,23 +139,25 @@ export function calculateRetirementTaxesAndCashflow(
   }
 
   const pTaxable = pensions.pCppIncome + pensions.pGrossOas + pRrspTaxable + (withdrawals.pNonRegWithdrawal * 0.25);
-  const pOasClawback = calculateOasClawback(pensions.pGrossOas, pTaxable, inflationFactor);
+  const pOasClawback = calculateProratedOasClawback(pensions.pGrossOas, pTaxable, inflationFactor, yearFraction);
   const pNetOas = Math.max(0, pensions.pGrossOas - pOasClawback);
 
-  const pTaxRes = calculateCanadianTax(pTaxable, province, age, age >= 65 ? pRrspTaxable : 0);
-  let pTaxPaid = pTaxRes.totalTax + pOasClawback;
+  const pTaxRes = calculateProratedCanadianTax(pTaxable, province, age, age >= 65 ? pRrspTaxable : 0, yearFraction);
+  const pTaxPaid = pTaxRes.totalTax + pOasClawback;
 
   let sTaxable = 0;
   let sOasClawback = 0;
   let sNetOas = 0;
   let sTaxPaid = 0;
+  let sIncomeTaxOnly = 0;
 
   if (isCouple && spouse && spouseAge !== undefined) {
     sTaxable = pensions.sCppIncome + pensions.sGrossOas + sRrspTaxable + (withdrawals.sNonRegWithdrawal * 0.25);
-    sOasClawback = calculateOasClawback(pensions.sGrossOas, sTaxable, inflationFactor);
+    sOasClawback = calculateProratedOasClawback(pensions.sGrossOas, sTaxable, inflationFactor, yearFraction);
     sNetOas = Math.max(0, pensions.sGrossOas - sOasClawback);
 
-    const sTaxRes = calculateCanadianTax(sTaxable, province, spouseAge, spouseAge >= 65 ? sRrspTaxable : 0);
+    const sTaxRes = calculateProratedCanadianTax(sTaxable, province, spouseAge, spouseAge >= 65 ? sRrspTaxable : 0, yearFraction);
+    sIncomeTaxOnly = sTaxRes.totalTax;
     sTaxPaid = sTaxRes.totalTax + sOasClawback;
   }
 
@@ -175,7 +182,7 @@ export function calculateRetirementTaxesAndCashflow(
     withdrawals.pNonRegWithdrawal +
     withdrawals.sNonRegWithdrawal;
 
-  const combinedTax = pTaxRes.totalTax + (isCouple && spouseAge !== undefined ? calculateCanadianTax(sTaxable, province, spouseAge, 0).totalTax : 0);
+  const combinedTax = pTaxRes.totalTax + sIncomeTaxOnly;
   const netSpendableCashflow = totalInflow - combinedTax;
   let cashflowGap = 0;
   if (netSpendableCashflow < targetSpendingNominal) {

@@ -1,5 +1,5 @@
 import { RetirementInputs, SpouseInputs } from '../../types/retirement';
-import { calculateCanadianTax, TFSA_ANNUAL_LIMIT, FHSA_ANNUAL_LIMIT, FHSA_LIFETIME_LIMIT } from '../canadianTax';
+import { calculateProratedCanadianTax, TFSA_ANNUAL_LIMIT, FHSA_ANNUAL_LIMIT, FHSA_LIFETIME_LIMIT } from '../canadianTax';
 import { calculateEmployerRrspMatch } from '../employerMatch';
 
 export interface CustomAccountState {
@@ -87,10 +87,13 @@ export function calculateContributionsForYear(
   isSpouseRetired: boolean,
   initialAnnualExpenses: number,
   stopContributionsAge?: number,
-  lifeEventParams?: LifeEventContributionParams
+  lifeEventParams?: LifeEventContributionParams,
+  yearFraction: number = 1,
+  baseCalendarYear: number = new Date().getFullYear(),
+  wageGrowthYears: number = 1
 ): ContributionYearResult {
   const notes: string[] = [];
-  const currentSimYear = 2026 + yearIndex;
+  const currentSimYear = baseCalendarYear + yearIndex;
   let fhsaRolledOver = false;
   let yearFhsaWithdrawalOrTransfer = 0;
 
@@ -186,9 +189,9 @@ export function calculateContributionsForYear(
 
   // 3. Primary Working & Accumulation Contributions
   if (!isPrimaryRetired) {
-    if (yearIndex > 0) {
-      state.pEmploymentIncome *= (1 + inputs.incomeGrowthRate / 100);
-      state.pBaselineIncome *= (1 + Math.max(0, inputs.incomeGrowthRate) / 100);
+    if (yearIndex > 0 && wageGrowthYears > 0) {
+      state.pEmploymentIncome *= Math.pow(1 + inputs.incomeGrowthRate / 100, wageGrowthYears);
+      state.pBaselineIncome *= Math.pow(1 + Math.max(0, inputs.incomeGrowthRate) / 100, wageGrowthYears);
     }
 
     let careerDisruptionActive = false;
@@ -218,22 +221,22 @@ export function calculateContributionsForYear(
     }
 
     const pLifeMult = lifeEventParams ? Math.min(1, Math.max(0, lifeEventParams.pIncomeMultiplier)) : 1;
-    pYearIncome = Math.max(0, state.pEmploymentIncome * pLifeMult);
+    pYearIncome = Math.max(0, state.pEmploymentIncome * pLifeMult * yearFraction);
     state.lifetimeEmploymentIncome += pYearIncome;
 
-    pEmployeeRrsp = Math.max(0, inputs.rrspAnnualContribution);
+    pEmployeeRrsp = Math.max(0, inputs.rrspAnnualContribution * yearFraction);
     pEmployerMatch = inputs.employerMatch?.enabled
-      ? calculateEmployerRrspMatch(pYearIncome, pEmployeeRrsp, inputs.employerMatch)
+      ? calculateEmployerRrspMatch(pYearIncome, pEmployeeRrsp, inputs.employerMatch, yearFraction)
       : 0;
-    const pStatutoryRrspCap = Math.min(32490 * inflationFactor, pYearIncome * 0.18);
+    const pStatutoryRrspCap = Math.min(32490 * inflationFactor * yearFraction, pYearIncome * 0.18);
     if (pEmployeeRrsp + pEmployerMatch > pStatutoryRrspCap) {
       pEmployeeRrsp = Math.max(0, pStatutoryRrspCap - pEmployerMatch);
     }
     pRrspContrib = pEmployeeRrsp + pEmployerMatch;
 
-    pTfsaContrib = Math.min(TFSA_ANNUAL_LIMIT * inflationFactor, Math.max(0, inputs.tfsaAnnualContribution));
+    pTfsaContrib = Math.min(TFSA_ANNUAL_LIMIT * inflationFactor * yearFraction, Math.max(0, inputs.tfsaAnnualContribution * yearFraction));
     if (state.pFhsaActive && state.pCumulativeFhsa < FHSA_LIFETIME_LIMIT) {
-      const allowed = Math.min(FHSA_ANNUAL_LIMIT, FHSA_LIFETIME_LIMIT - state.pCumulativeFhsa, Math.max(0, inputs.fhsaAnnualContribution));
+      const allowed = Math.min(FHSA_ANNUAL_LIMIT * yearFraction, FHSA_LIFETIME_LIMIT - state.pCumulativeFhsa, Math.max(0, inputs.fhsaAnnualContribution * yearFraction));
       pFhsaContrib = allowed;
       state.pCumulativeFhsa += allowed;
     }
@@ -241,21 +244,21 @@ export function calculateContributionsForYear(
     if (hasCustomNonReg) {
       let customContribSum = 0;
       balances.customAccountsState.forEach((acc) => {
-        const c = Math.max(0, acc.annualContribution);
+        const c = Math.max(0, acc.annualContribution * yearFraction);
         acc.currentContribution = c;
         customContribSum += c;
       });
       pNonRegContrib = customContribSum;
     } else {
-      pNonRegContrib = Math.max(0, inputs.nonRegAnnualContribution);
+      pNonRegContrib = Math.max(0, inputs.nonRegAnnualContribution * yearFraction);
     }
 
     // Dynamic waterfall calculation: net of in-hand income minus living expenses, allocated by priority order
     if (inputs.contributionAllocation?.mode === 'dynamic_waterfall' && (!stopContributionsAge || age < stopContributionsAge)) {
-      const pTaxBaseline = calculateCanadianTax(pYearIncome, inputs.province, age, 0).totalTax;
-      const pCppEi = Math.min(5200 * inflationFactor, pYearIncome * 0.075);
+      const pTaxBaseline = calculateProratedCanadianTax(pYearIncome, inputs.province, age, 0, yearFraction).totalTax;
+      const pCppEi = Math.min(5200 * inflationFactor * yearFraction, pYearIncome * 0.075);
       const pInHand = Math.max(0, pYearIncome - pTaxBaseline - pCppEi);
-      const estLivingCost = initialAnnualExpenses * inflationFactor;
+      const estLivingCost = initialAnnualExpenses * inflationFactor * yearFraction;
       let surplus = Math.max(0, pInHand - estLivingCost);
 
       const pOrder = inputs.contributionAllocation.priorityOrder || ['rrsp', 'tfsa', 'fhsa', 'nonReg'];
@@ -270,12 +273,14 @@ export function calculateContributionsForYear(
         if (surplus <= 0) break;
 
         if (acc === 'rrsp') {
-          const rrspTotalRoom = caps.rrsp?.enabled ? caps.rrsp.maxAmount : Math.min(32490 * inflationFactor, pYearIncome * 0.18);
+          const rrspTotalRoom = caps.rrsp?.enabled
+            ? caps.rrsp.maxAmount * yearFraction
+            : Math.min(32490 * inflationFactor * yearFraction, pYearIncome * 0.18);
           
           let potentialEmployerMatch = 0;
           if (inputs.employerMatch?.enabled) {
             if (inputs.employerMatch.matchType === 'fixed_dollar') {
-              potentialEmployerMatch = Math.min(rrspTotalRoom, Math.max(0, inputs.employerMatch.fixedAnnualAmount || 0));
+              potentialEmployerMatch = Math.min(rrspTotalRoom, Math.max(0, (inputs.employerMatch.fixedAnnualAmount || 0) * yearFraction));
             } else if (inputs.employerMatch.matchType === 'percent_of_contribution') {
               const rate = (inputs.employerMatch.matchRatePercent ?? 50) / 100;
               const maxSalaryCap = pYearIncome > 0 ? pYearIncome * ((inputs.employerMatch.matchPercentOfSalary ?? 6) / 100) : Infinity;
@@ -296,7 +301,7 @@ export function calculateContributionsForYear(
           const c = Math.min(surplus, maxEmployeeRrsp);
           pEmployeeRrsp = c;
           pEmployerMatch = inputs.employerMatch?.enabled
-            ? calculateEmployerRrspMatch(pYearIncome, c, inputs.employerMatch)
+            ? calculateEmployerRrspMatch(pYearIncome, c, inputs.employerMatch, yearFraction)
             : 0;
           if (c + pEmployerMatch > rrspTotalRoom) {
             pEmployerMatch = Math.max(0, rrspTotalRoom - c);
@@ -304,21 +309,21 @@ export function calculateContributionsForYear(
           pRrspContrib = c + pEmployerMatch;
           surplus -= c;
         } else if (acc === 'tfsa') {
-          const tfsaCap = caps.tfsa?.enabled ? caps.tfsa.maxAmount : (TFSA_ANNUAL_LIMIT * inflationFactor);
+          const tfsaCap = caps.tfsa?.enabled ? caps.tfsa.maxAmount * yearFraction : (TFSA_ANNUAL_LIMIT * inflationFactor * yearFraction);
           const c = Math.min(surplus, tfsaCap);
           pTfsaContrib = c;
           surplus -= c;
         } else if (acc === 'fhsa') {
           if (state.pFhsaActive && state.pCumulativeFhsa < FHSA_LIFETIME_LIMIT) {
-            const maxFhsaRoom = Math.min(FHSA_ANNUAL_LIMIT, FHSA_LIFETIME_LIMIT - state.pCumulativeFhsa);
-            const fhsaCap = caps.fhsa?.enabled ? caps.fhsa.maxAmount : maxFhsaRoom;
+            const maxFhsaRoom = Math.min(FHSA_ANNUAL_LIMIT * yearFraction, FHSA_LIFETIME_LIMIT - state.pCumulativeFhsa);
+            const fhsaCap = caps.fhsa?.enabled ? caps.fhsa.maxAmount * yearFraction : maxFhsaRoom;
             const c = Math.min(surplus, fhsaCap);
             pFhsaContrib = c;
             state.pCumulativeFhsa += c;
             surplus -= c;
           }
         } else if (acc === 'nonReg') {
-          const nonRegCap = caps.nonReg?.enabled ? caps.nonReg.maxAmount : Infinity;
+          const nonRegCap = caps.nonReg?.enabled ? caps.nonReg.maxAmount * yearFraction : Infinity;
           const c = Math.min(surplus, nonRegCap);
           pNonRegContrib = c;
           surplus -= c;
@@ -356,7 +361,7 @@ export function calculateContributionsForYear(
       let scaleDown = 1.0;
 
       if (careerDisruptionActive) {
-        const estLivingCost = initialAnnualExpenses * inflationFactor;
+        const estLivingCost = initialAnnualExpenses * inflationFactor * yearFraction;
         const availableSurplus = Math.max(0, pYearIncome * 0.82 - estLivingCost);
 
         if (availableSurplus < totalPlannedSavings) {
@@ -375,7 +380,7 @@ export function calculateContributionsForYear(
       if (scaleDown < 1.0) {
         pEmployeeRrsp *= scaleDown;
         pEmployerMatch = inputs.employerMatch?.enabled
-          ? calculateEmployerRrspMatch(pYearIncome, pEmployeeRrsp, inputs.employerMatch)
+          ? calculateEmployerRrspMatch(pYearIncome, pEmployeeRrsp, inputs.employerMatch, yearFraction)
           : 0;
         pRrspContrib = pEmployeeRrsp + pEmployerMatch;
         pTfsaContrib *= scaleDown;
@@ -393,14 +398,14 @@ export function calculateContributionsForYear(
 
     const extraTaxable = lifeEventParams?.taxableInflowNominal ?? 0;
     pTaxable = Math.max(0, pYearIncome + extraTaxable - pEmployeeRrsp - pFhsaContrib);
-    pTaxPaid = calculateCanadianTax(pTaxable, inputs.province, age, 0).totalTax;
+    pTaxPaid = calculateProratedCanadianTax(pTaxable, inputs.province, age, 0, yearFraction).totalTax;
   }
 
   // 4. Spouse Working & Accumulation Contributions
   if (isCouple && spouse && !isSpouseRetired) {
-    if (yearIndex > 0) {
-      state.sEmploymentIncome *= (1 + spouse.incomeGrowthRate / 100);
-      state.sBaselineIncome *= (1 + Math.max(0, spouse.incomeGrowthRate) / 100);
+    if (yearIndex > 0 && wageGrowthYears > 0) {
+      state.sEmploymentIncome *= Math.pow(1 + spouse.incomeGrowthRate / 100, wageGrowthYears);
+      state.sBaselineIncome *= Math.pow(1 + Math.max(0, spouse.incomeGrowthRate) / 100, wageGrowthYears);
     }
 
     if (spouse.careerDisruption?.enabled && spouseAge !== undefined) {
@@ -415,26 +420,26 @@ export function calculateContributionsForYear(
     }
 
     const sLifeMult = lifeEventParams ? Math.min(1, Math.max(0, lifeEventParams.sIncomeMultiplier)) : 1;
-    sYearIncome = Math.max(0, state.sEmploymentIncome * sLifeMult);
+    sYearIncome = Math.max(0, state.sEmploymentIncome * sLifeMult * yearFraction);
     state.lifetimeEmploymentIncome += sYearIncome;
 
-    sEmployeeRrsp = Math.max(0, spouse.rrspAnnualContribution);
+    sEmployeeRrsp = Math.max(0, spouse.rrspAnnualContribution * yearFraction);
     sEmployerMatch = spouse.employerMatch?.enabled
-      ? calculateEmployerRrspMatch(sYearIncome, sEmployeeRrsp, spouse.employerMatch)
+      ? calculateEmployerRrspMatch(sYearIncome, sEmployeeRrsp, spouse.employerMatch, yearFraction)
       : 0;
-    const sStatutoryRrspCap = Math.min(32490 * inflationFactor, sYearIncome * 0.18);
+    const sStatutoryRrspCap = Math.min(32490 * inflationFactor * yearFraction, sYearIncome * 0.18);
     if (sEmployeeRrsp + sEmployerMatch > sStatutoryRrspCap) {
       sEmployeeRrsp = Math.max(0, sStatutoryRrspCap - sEmployerMatch);
     }
     sRrspContrib = sEmployeeRrsp + sEmployerMatch;
 
-    sTfsaContrib = Math.min(TFSA_ANNUAL_LIMIT * inflationFactor, Math.max(0, spouse.tfsaAnnualContribution));
+    sTfsaContrib = Math.min(TFSA_ANNUAL_LIMIT * inflationFactor * yearFraction, Math.max(0, spouse.tfsaAnnualContribution * yearFraction));
     if (state.sFhsaActive && state.sCumulativeFhsa < FHSA_LIFETIME_LIMIT) {
-      const allowed = Math.min(FHSA_ANNUAL_LIMIT, FHSA_LIFETIME_LIMIT - state.sCumulativeFhsa, Math.max(0, spouse.fhsaAnnualContribution));
+      const allowed = Math.min(FHSA_ANNUAL_LIMIT * yearFraction, FHSA_LIFETIME_LIMIT - state.sCumulativeFhsa, Math.max(0, spouse.fhsaAnnualContribution * yearFraction));
       sFhsaContrib = allowed;
       state.sCumulativeFhsa += allowed;
     }
-    sNonRegContrib = Math.max(0, spouse.nonRegAnnualContribution);
+    sNonRegContrib = Math.max(0, spouse.nonRegAnnualContribution * yearFraction);
 
     if (stopContributionsAge !== undefined && (spouseAge !== undefined ? spouseAge >= stopContributionsAge : age >= stopContributionsAge)) {
       sEmployeeRrsp = 0;
@@ -457,7 +462,7 @@ export function calculateContributionsForYear(
         const spouseReduction = Math.max(0.1, 1 - scd.reductionPercent / 100);
         sEmployeeRrsp *= spouseReduction;
         sEmployerMatch = spouse.employerMatch?.enabled
-          ? calculateEmployerRrspMatch(sYearIncome, sEmployeeRrsp, spouse.employerMatch)
+          ? calculateEmployerRrspMatch(sYearIncome, sEmployeeRrsp, spouse.employerMatch, yearFraction)
           : 0;
         sRrspContrib = sEmployeeRrsp + sEmployerMatch;
         sTfsaContrib *= spouseReduction;
@@ -469,7 +474,7 @@ export function calculateContributionsForYear(
     }
 
     sTaxable = Math.max(0, sYearIncome - sEmployeeRrsp - sFhsaContrib);
-    sTaxPaid = calculateCanadianTax(sTaxable, inputs.province, spouseAge!, 0).totalTax;
+    sTaxPaid = calculateProratedCanadianTax(sTaxable, inputs.province, spouseAge!, 0, yearFraction).totalTax;
   }
 
   // Compute household active earned-income discretionary scaling ratio (0..1)
@@ -538,9 +543,10 @@ export function reconcilePreRetirementOutflowsAndSurplus(
   stopContributionsAge?: number,
   disableAutoSurplusSweep?: boolean,
   extraCashInflow = 0,
-  extraTaxableInflow = 0
+  extraTaxableInflow = 0,
+  yearFraction: number = 1
 ): { surplusSaved: number; unfundedDeficit: number } {
-  if (isPrimaryRetired) {
+  if (isPrimaryRetired || yearFraction <= 0) {
     return { surplusSaved: 0, unfundedDeficit: 0 };
   }
 
@@ -571,10 +577,10 @@ export function reconcilePreRetirementOutflowsAndSurplus(
 
   const recomputeTaxes = () => {
     res.pTaxable = Math.max(0, res.pYearIncome + extraTaxableInflow - res.pEmployeeRrsp - res.pFhsaContrib);
-    res.pTaxPaid = calculateCanadianTax(res.pTaxable, inputs.province, age, 0).totalTax;
+    res.pTaxPaid = calculateProratedCanadianTax(res.pTaxable, inputs.province, age, 0, yearFraction).totalTax;
     if (isCouple && spouse && !isSpouseRetired && spouseAge !== undefined) {
       res.sTaxable = Math.max(0, res.sYearIncome - res.sEmployeeRrsp - res.sFhsaContrib);
-      res.sTaxPaid = calculateCanadianTax(res.sTaxable, inputs.province, spouseAge, 0).totalTax;
+      res.sTaxPaid = calculateProratedCanadianTax(res.sTaxable, inputs.province, spouseAge, 0, yearFraction).totalTax;
     }
   };
 
@@ -599,7 +605,7 @@ export function reconcilePreRetirementOutflowsAndSurplus(
 
       res.pEmployeeRrsp *= scale;
       res.pEmployerMatch = inputs.employerMatch?.enabled
-        ? calculateEmployerRrspMatch(res.pYearIncome, res.pEmployeeRrsp, inputs.employerMatch)
+        ? calculateEmployerRrspMatch(res.pYearIncome, res.pEmployeeRrsp, inputs.employerMatch, yearFraction)
         : 0;
       res.pRrspContrib = res.pEmployeeRrsp + res.pEmployerMatch;
       res.pTfsaContrib *= scale;
@@ -616,7 +622,7 @@ export function reconcilePreRetirementOutflowsAndSurplus(
       if (canSpouseSave && spouse) {
         res.sEmployeeRrsp *= scale;
         res.sEmployerMatch = spouse.employerMatch?.enabled
-          ? calculateEmployerRrspMatch(res.sYearIncome, res.sEmployeeRrsp, spouse.employerMatch)
+          ? calculateEmployerRrspMatch(res.sYearIncome, res.sEmployeeRrsp, spouse.employerMatch, yearFraction)
           : 0;
         res.sRrspContrib = res.sEmployeeRrsp + res.sEmployerMatch;
         res.sTfsaContrib *= scale;
@@ -643,18 +649,18 @@ export function reconcilePreRetirementOutflowsAndSurplus(
         if (income <= 0 || pool <= 0) {
           return { addEmp: 0, newEmp: curEmp, newMatch: curTotal - curEmp, newTotal: curTotal };
         }
-        const statutoryCap = Math.min(32490 * inflationFactor, income * 0.18);
-        const effCap = respectCaps && caps.rrsp?.enabled ? Math.min(statutoryCap, caps.rrsp.maxAmount) : statutoryCap;
+        const statutoryCap = Math.min(32490 * inflationFactor * yearFraction, income * 0.18);
+        const effCap = respectCaps && caps.rrsp?.enabled ? Math.min(statutoryCap, caps.rrsp.maxAmount * yearFraction) : statutoryCap;
         const roomLeft = Math.max(0, effCap - curTotal);
         if (roomLeft <= 0) {
           return { addEmp: 0, newEmp: curEmp, newMatch: curTotal - curEmp, newTotal: curTotal };
         }
         let targetEmp = curEmp + Math.min(pool, roomLeft);
-        let newMatch = matchCfg?.enabled ? calculateEmployerRrspMatch(income, targetEmp, matchCfg) : 0;
+        let newMatch = matchCfg?.enabled ? calculateEmployerRrspMatch(income, targetEmp, matchCfg, yearFraction) : 0;
         if (targetEmp + newMatch > effCap) {
           // Solve cleanly for maximum employee contribution when employer match also consumes RRSP room
           targetEmp = Math.max(curEmp, effCap - newMatch);
-          newMatch = matchCfg?.enabled ? calculateEmployerRrspMatch(income, targetEmp, matchCfg) : 0;
+          newMatch = matchCfg?.enabled ? calculateEmployerRrspMatch(income, targetEmp, matchCfg, yearFraction) : 0;
           if (targetEmp + newMatch > effCap) {
             newMatch = Math.max(0, effCap - targetEmp);
           }
@@ -689,9 +695,9 @@ export function reconcilePreRetirementOutflowsAndSurplus(
           }
         } else if (acc === 'fhsa') {
           if (state.pFhsaActive && state.pCumulativeFhsa < FHSA_LIFETIME_LIMIT && pool > 1) {
-            const statutoryRoom = Math.max(0, Math.min(FHSA_ANNUAL_LIMIT - res.pFhsaContrib, FHSA_LIFETIME_LIMIT - state.pCumulativeFhsa));
+            const statutoryRoom = Math.max(0, Math.min(FHSA_ANNUAL_LIMIT * yearFraction - res.pFhsaContrib, FHSA_LIFETIME_LIMIT - state.pCumulativeFhsa));
             const effRoom = respectCaps && caps.fhsa?.enabled
-              ? Math.max(0, Math.min(statutoryRoom, caps.fhsa.maxAmount - res.pFhsaContrib))
+              ? Math.max(0, Math.min(statutoryRoom, caps.fhsa.maxAmount * yearFraction - res.pFhsaContrib))
               : statutoryRoom;
             const addP = Math.min(pool, effRoom);
             res.pFhsaContrib += addP;
@@ -700,9 +706,9 @@ export function reconcilePreRetirementOutflowsAndSurplus(
             surplusSaved += addP;
           }
           if (canSpouseSave && spouse && state.sFhsaActive && state.sCumulativeFhsa < FHSA_LIFETIME_LIMIT && pool > 1) {
-            const statutoryRoom = Math.max(0, Math.min(FHSA_ANNUAL_LIMIT - res.sFhsaContrib, FHSA_LIFETIME_LIMIT - state.sCumulativeFhsa));
+            const statutoryRoom = Math.max(0, Math.min(FHSA_ANNUAL_LIMIT * yearFraction - res.sFhsaContrib, FHSA_LIFETIME_LIMIT - state.sCumulativeFhsa));
             const effRoom = respectCaps && caps.fhsa?.enabled
-              ? Math.max(0, Math.min(statutoryRoom, caps.fhsa.maxAmount - res.sFhsaContrib))
+              ? Math.max(0, Math.min(statutoryRoom, caps.fhsa.maxAmount * yearFraction - res.sFhsaContrib))
               : statutoryRoom;
             const addS = Math.min(pool, effRoom);
             res.sFhsaContrib += addS;
@@ -711,8 +717,8 @@ export function reconcilePreRetirementOutflowsAndSurplus(
             surplusSaved += addS;
           }
         } else if (acc === 'tfsa') {
-          const tfsaLimit = TFSA_ANNUAL_LIMIT * inflationFactor;
-          const pEffCap = respectCaps && caps.tfsa?.enabled ? Math.min(tfsaLimit, caps.tfsa.maxAmount) : tfsaLimit;
+          const tfsaLimit = TFSA_ANNUAL_LIMIT * inflationFactor * yearFraction;
+          const pEffCap = respectCaps && caps.tfsa?.enabled ? Math.min(tfsaLimit, caps.tfsa.maxAmount * yearFraction) : tfsaLimit;
           const pRoom = Math.max(0, pEffCap - res.pTfsaContrib);
           const addPTfsa = Math.min(pool, pRoom);
           res.pTfsaContrib += addPTfsa;
@@ -720,7 +726,7 @@ export function reconcilePreRetirementOutflowsAndSurplus(
           surplusSaved += addPTfsa;
 
           if (isCouple && spouse && !spouseStopped && pool > 1) {
-            const sEffCap = respectCaps && caps.tfsa?.enabled ? Math.min(tfsaLimit, caps.tfsa.maxAmount) : tfsaLimit;
+            const sEffCap = respectCaps && caps.tfsa?.enabled ? Math.min(tfsaLimit, caps.tfsa.maxAmount * yearFraction) : tfsaLimit;
             const sRoom = Math.max(0, sEffCap - res.sTfsaContrib);
             const addSTfsa = Math.min(pool, sRoom);
             res.sTfsaContrib += addSTfsa;
@@ -729,7 +735,7 @@ export function reconcilePreRetirementOutflowsAndSurplus(
           }
         } else if (acc === 'nonReg') {
           const nonRegCap = respectCaps && caps.nonReg?.enabled
-            ? Math.max(0, caps.nonReg.maxAmount - (res.pNonRegContrib + res.sNonRegContrib))
+            ? Math.max(0, caps.nonReg.maxAmount * yearFraction - (res.pNonRegContrib + res.sNonRegContrib))
             : Infinity;
           const addNonReg = Math.min(pool, nonRegCap);
           if (addNonReg > 0) {

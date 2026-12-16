@@ -8,8 +8,9 @@ import {
   NonRegAccountCategory,
   YearAccountLedgers
 } from '../types/retirement';
-import { calculateCanadianTax } from './canadianTax';
+import { calculateProratedCanadianTax } from './canadianTax';
 import { calculateEmployerRrspMatch } from './employerMatch';
+import { getFirstYearProration } from './dateOfBirth';
 import {
   initializeMortgageAndHousingParams,
   calculateMortgageAndHousingForYear,
@@ -93,7 +94,10 @@ export function runRetirementSimulation(
     (!isCouple || (((spouse?.annualIncome || 0) === 0) && ((spouse?.rrspBalance || 0) === 0)))
   );
 
+  const firstYearProration = getFirstYearProration(simulationOptions?.referenceDate);
+
   if (isBlankCanvas) {
+    const baseCalendarYear = firstYearProration.calendarYear;
     const totalRetirementYears = Math.max(1, lifeExpectancy - retirementAge);
     const totalSimYears = Math.max(1, lifeExpectancy - currentAge + 1);
     const emptyResults: YearSimulationResult[] = [];
@@ -103,6 +107,10 @@ export function runRetirementSimulation(
       emptyResults.push({
         age,
         year: i + 1,
+        calendarYear: baseCalendarYear + i,
+        yearFraction: i === 0 ? firstYearProration.yearFraction : 1,
+        daysRemainingInYear: i === 0 ? firstYearProration.daysRemaining : firstYearProration.daysInYear,
+        isPartialYear: i === 0 && firstYearProration.isPartialYear,
         isRetired: age >= retirementAge,
         employmentIncome: 0,
         cppIncome: 0,
@@ -228,11 +236,12 @@ export function runRetirementSimulation(
     return { yearlyResults: emptyResults, summary: blankSummary };
   }
 
+  const baseCalendarYear = firstYearProration.calendarYear;
   const totalYears = Math.max(1, lifeExpectancy - currentAge + 1);
   const yearlyResults: YearSimulationResult[] = [];
 
   // 1. Initialize Real Estate & Housing Engine Params
-  const housingParams = initializeMortgageAndHousingParams(inputs, isCouple);
+  const housingParams = initializeMortgageAndHousingParams(inputs, isCouple, baseCalendarYear);
 
   // 2. Initialize Liquid Balances & Custom Accounts
   const hasCustomNonReg = Boolean(inputs.nonRegCustomAccounts && inputs.nonRegCustomAccounts.length > 0);
@@ -343,7 +352,23 @@ export function runRetirementSimulation(
     const isRetired = isPrimaryRetired;
     const yearNotes: string[] = [];
 
-    const inflationFactor = Math.pow(1 + inflationRate / 100, i);
+    const yearFraction = i === 0 ? firstYearProration.yearFraction : 1;
+    const isPartialYear = i === 0 && firstYearProration.isPartialYear;
+    const elapsedYears = i === 0 ? 0 : firstYearProration.yearFraction + (i - 1);
+    const wageGrowthYears = i === 0 ? 0 : (i === 1 ? firstYearProration.yearFraction : 1);
+    const inflationFactor = Math.pow(1 + inflationRate / 100, elapsedYears);
+
+    if (isPartialYear) {
+      if (firstYearProration.daysRemaining === 0) {
+        yearNotes.push(
+          `📅 Year-End Snapshot (${baseCalendarYear}): Generated on ${firstYearProration.asOfDateLabel} (0 days left in ${baseCalendarYear}). Balances reflect starting inputs as of year-end; full-year cash flows and compounding begin in ${baseCalendarYear + 1}.`
+        );
+      } else {
+        yearNotes.push(
+          `📅 Partial Year (${baseCalendarYear}): Prorated for the remaining ${firstYearProration.daysRemaining} days of ${baseCalendarYear} (${firstYearProration.asOfDateLabel}–Dec 31; ${(yearFraction * 100).toFixed(1)}% of year). Income, expenses, contributions, taxes, and investment compounding reflect only the remaining calendar period.`
+        );
+      }
+    }
 
     // Per-account roll-forward trackers (exact penny-level tie-out)
     const startBal = {
@@ -377,7 +402,10 @@ export function runRetirementSimulation(
       housingParams,
       housingState,
       balances,
-      isCouple
+      isCouple,
+      yearFraction,
+      baseCalendarYear,
+      elapsedYears
     );
     yearNotes.push(...housingResult.notes);
 
@@ -402,7 +430,7 @@ export function runRetirementSimulation(
     }
 
     // Sub-Routine 2: Advance Consumer & Fixed-Term Debts for this year
-    const debtResult = calculateDebtsForYear(debtStates, age, inputs.debtStrategy);
+    const debtResult = calculateDebtsForYear(debtStates, age, inputs.debtStrategy, yearFraction);
     lifetimeDebtInterest += debtResult.totalInterestPaid;
     if (debtResult.newlyOriginatedDebtsThisYear.length > 0) {
       debtResult.newlyOriginatedDebtsThisYear.forEach((d) => {
@@ -441,7 +469,10 @@ export function runRetirementSimulation(
             sIncomeMultiplier: lifeEventsResult.sIncomeMultiplier,
             taxableInflowNominal: !isPrimaryRetired ? lifeEventsResult.taxableInflowNominal : 0
           }
-        : undefined
+        : undefined,
+      yearFraction,
+      baseCalendarYear,
+      wageGrowthYears
     );
     yearNotes.push(...contributionResult.notes);
 
@@ -458,10 +489,10 @@ export function runRetirementSimulation(
     };
 
     const pIncomeLostThisYear = !isPrimaryRetired && lifeEventsResult.pIncomeMultiplier < 1
-      ? Math.max(0, contributionState.pEmploymentIncome - contributionResult.pYearIncome)
+      ? Math.max(0, contributionState.pEmploymentIncome * yearFraction - contributionResult.pYearIncome)
       : 0;
     const sIncomeLostThisYear = isCouple && spouse && !isSpouseRetired && lifeEventsResult.sIncomeMultiplier < 1
-      ? Math.max(0, contributionState.sEmploymentIncome - contributionResult.sYearIncome)
+      ? Math.max(0, contributionState.sEmploymentIncome * yearFraction - contributionResult.sYearIncome)
       : 0;
     const totalIncomeLostThisYear = pIncomeLostThisYear + sIncomeLostThisYear;
 
@@ -485,7 +516,7 @@ export function runRetirementSimulation(
     let livingExpensesNominal = 0;
 
     if (isRetired) {
-      const retireBaseNominal = targetRetirementSpendingToday * inflationFactor;
+      const retireBaseNominal = targetRetirementSpendingToday * inflationFactor * yearFraction;
       if (rentPaymentNominal > 0 && mortgagePaymentNominal === 0) {
         livingExpensesNominal = Math.max(0, Math.round(retireBaseNominal - rentOrMortgagePayment));
       } else if (rentPaymentNominal > 0) {
@@ -494,9 +525,9 @@ export function runRetirementSimulation(
         livingExpensesNominal = Math.round(retireBaseNominal + fixedOwnershipNominal);
       }
     } else {
-      const fixedUtilitiesNominal = housingParams.utilitiesMonthly * 12 * inflationFactor;
+      const fixedUtilitiesNominal = housingParams.utilitiesMonthly * 12 * yearFraction * inflationFactor;
       const scaledDiscretionaryNominal =
-        housingParams.discretionaryMonthly * 12 * inflationFactor * contributionResult.discretionaryScaleFactor;
+        housingParams.discretionaryMonthly * 12 * yearFraction * inflationFactor * contributionResult.discretionaryScaleFactor;
       livingExpensesNominal = Math.round(fixedUtilitiesNominal + fixedOwnershipNominal + scaledDiscretionaryNominal);
 
       if (contributionResult.discretionaryScaleFactor < 0.99 && housingParams.discretionaryMonthly > 0) {
@@ -532,7 +563,8 @@ export function runRetirementSimulation(
       simulationOptions?.stopContributionsAge,
       false,
       !isPrimaryRetired ? lifeEventsResult.totalInflowNominal : 0,
-      !isPrimaryRetired ? lifeEventsResult.taxableInflowNominal : 0
+      !isPrimaryRetired ? lifeEventsResult.taxableInflowNominal : 0,
+      yearFraction
     );
     let surplusSavedThisYear = sweepResult.surplusSaved;
 
@@ -548,7 +580,8 @@ export function runRetirementSimulation(
         contributionResult.pTaxable,
         bufferOrder,
         contributionResult.sTaxable,
-        spouseAge
+        spouseAge,
+        yearFraction
       );
       if (preRetDeficitDraw.pRrspWithdrawn > 0) {
         contributionResult.pTaxable += preRetDeficitDraw.pRrspWithdrawn;
@@ -607,7 +640,9 @@ export function runRetirementSimulation(
       },
       isRetired,
       isPrimaryRetired,
-      stressTest
+      stressTest,
+      yearFraction,
+      baseCalendarYear
     );
     yearNotes.push(...investmentResult.notes);
     lifetimeInvestmentGrowth += investmentResult.totalGrowth;
@@ -664,7 +699,7 @@ export function runRetirementSimulation(
       sumAnnualRetirementSpend += targetSpendingNominal;
 
       // Sub-Routine 4A: Government Pensions
-      pensions = calculateGovernmentPensionsForYear(age, spouseAge, inputs, isCouple, spouse, inflationFactor);
+      pensions = calculateGovernmentPensionsForYear(age, spouseAge, inputs, isCouple, spouse, inflationFactor, yearFraction);
       lifetimeCppReceived += pensions.pCppIncome + pensions.sCppIncome;
 
       const guaranteedCash =
@@ -691,7 +726,9 @@ export function runRetirementSimulation(
         {
           startAge: inputs.meltdownStartAge ?? inputs.retirementAge,
           targetStrategy: inputs.meltdownTargetStrategy ?? 'bracket1'
-        }
+        },
+        yearFraction,
+        baseCalendarYear
       );
 
       pRrspWithdrawal = decumulationResult.pRrspWithdrawal;
@@ -726,7 +763,8 @@ export function runRetirementSimulation(
         province,
         isCouple,
         spouse,
-        inflationFactor
+        inflationFactor,
+        yearFraction
       );
 
       pTaxable = taxCashflowResult.pTaxable;
@@ -740,11 +778,12 @@ export function runRetirementSimulation(
 
       let retLifeEventTaxDelta = 0;
       if (lifeEventsResult.taxableInflowNominal > 0) {
-        const taxWithEvent = calculateCanadianTax(
+        const taxWithEvent = calculateProratedCanadianTax(
           pTaxable + lifeEventsResult.taxableInflowNominal,
           province,
           age,
-          0
+          0,
+          yearFraction
         ).totalTax;
         retLifeEventTaxDelta = Math.max(0, taxWithEvent - pTaxPaid);
         pTaxable += lifeEventsResult.taxableInflowNominal;
@@ -773,7 +812,8 @@ export function runRetirementSimulation(
           pTaxable,
           bufferOrder,
           sTaxable,
-          spouseAge
+          spouseAge,
+          yearFraction
         );
 
         pNonRegWithdrawal += retDeficitDraw.pNonRegWithdrawn;
@@ -817,7 +857,7 @@ export function runRetirementSimulation(
         const surplus = netAvailableForOutflows - totalOutflows;
         surplusReinvestedThisYear = surplus;
         surplusSavedThisYear += surplus;
-        const tfsaAnnualLimit = 7000 * inflationFactor;
+        const tfsaAnnualLimit = 7000 * inflationFactor * yearFraction;
         const pTfsaReinvest = Math.min(surplus * (isCouple ? 0.5 : 1.0), tfsaAnnualLimit);
         const sTfsaReinvest = isCouple && spouse ? Math.min(surplus * 0.5, tfsaAnnualLimit) : 0;
         balances.pTfsa += pTfsaReinvest;
@@ -853,6 +893,7 @@ export function runRetirementSimulation(
         }
       }
     } else if (
+      yearFraction > 0 &&
       inputs.drawdownStrategy === 'rrsp_meltdown' &&
       age >= (inputs.meltdownStartAge ?? inputs.retirementAge) &&
       age < 72 &&
@@ -863,17 +904,17 @@ export function runRetirementSimulation(
       const yearsRemaining = Math.max(1, 72 - age);
       const sYearsRemaining = isCouple && spouse && spouseAge !== undefined ? Math.max(1, 72 - spouseAge) : yearsRemaining;
 
-      let pTargetCeiling = 57375 * inflationFactor;
-      let sTargetCeiling = 57375 * inflationFactor;
+      let pTargetCeiling = 57375 * inflationFactor * yearFraction;
+      let sTargetCeiling = 57375 * inflationFactor * yearFraction;
       if (meltdownTarget === 'bracket1') {
-        pTargetCeiling = 57375 * inflationFactor;
-        sTargetCeiling = 57375 * inflationFactor;
+        pTargetCeiling = 57375 * inflationFactor * yearFraction;
+        sTargetCeiling = 57375 * inflationFactor * yearFraction;
       } else if (meltdownTarget === 'oas_threshold') {
-        pTargetCeiling = 93208 * inflationFactor;
-        sTargetCeiling = 93208 * inflationFactor;
+        pTargetCeiling = 93208 * inflationFactor * yearFraction;
+        sTargetCeiling = 93208 * inflationFactor * yearFraction;
       } else {
-        pTargetCeiling = Math.max(25000 * inflationFactor, balances.pRrsp / yearsRemaining);
-        sTargetCeiling = Math.max(25000 * inflationFactor, (isCouple && spouse ? balances.sRrsp : 0) / sYearsRemaining);
+        pTargetCeiling = Math.max(25000 * inflationFactor, balances.pRrsp / yearsRemaining) * yearFraction;
+        sTargetCeiling = Math.max(25000 * inflationFactor, (isCouple && spouse ? balances.sRrsp : 0) / sYearsRemaining) * yearFraction;
       }
 
       // Primary RRSP Meltdown Draw (additive to any cashflow deficit buffer draw)
@@ -881,7 +922,7 @@ export function runRetirementSimulation(
       if (balances.pRrsp > 0) {
         const pEarned = contributionResult.pYearIncome;
         const pRoom = meltdownTarget === 'even_meltdown' ? pTargetCeiling : Math.max(0, pTargetCeiling - pEarned);
-        const pMinSlice = balances.pRrsp / yearsRemaining;
+        const pMinSlice = (balances.pRrsp / yearsRemaining) * yearFraction;
         const pTargetDraw = Math.max(pRoom, pMinSlice);
         pMeltdownDraw = Math.min(balances.pRrsp, pTargetDraw);
         balances.pRrsp -= pMeltdownDraw;
@@ -893,7 +934,7 @@ export function runRetirementSimulation(
       if (isCouple && spouse && spouseAge !== undefined && spouseAge < 72 && balances.sRrsp > 0) {
         const sEarned = contributionResult.sYearIncome;
         const sRoom = meltdownTarget === 'even_meltdown' ? sTargetCeiling : Math.max(0, sTargetCeiling - sEarned);
-        const sMinSlice = balances.sRrsp / sYearsRemaining;
+        const sMinSlice = (balances.sRrsp / sYearsRemaining) * yearFraction;
         const sTargetDraw = Math.max(sRoom, sMinSlice);
         sMeltdownDraw = Math.min(balances.sRrsp, sTargetDraw);
         balances.sRrsp -= sMeltdownDraw;
@@ -902,7 +943,7 @@ export function runRetirementSimulation(
 
       // Recalculate Canadian Taxes on Total Taxable (existing taxable + meltdown RRSP withdrawal)
       const pNewTaxable = pTaxable + pMeltdownDraw;
-      const pNewTax = calculateCanadianTax(pNewTaxable, province, age).totalTax;
+      const pNewTax = calculateProratedCanadianTax(pNewTaxable, province, age, 0, yearFraction).totalTax;
       const additionalPTax = Math.max(0, pNewTax - pTaxPaid);
       pTaxable = pNewTaxable;
       pTaxPaid = pNewTax;
@@ -910,7 +951,7 @@ export function runRetirementSimulation(
       let additionalSTax = 0;
       if (isCouple && spouse && spouseAge !== undefined) {
         const sNewTaxable = sTaxable + sMeltdownDraw;
-        const sNewTax = calculateCanadianTax(sNewTaxable, province, spouseAge).totalTax;
+        const sNewTax = calculateProratedCanadianTax(sNewTaxable, province, spouseAge, 0, yearFraction).totalTax;
         additionalSTax = Math.max(0, sNewTax - sTaxPaid);
         sTaxable = sNewTaxable;
         sTaxPaid = sNewTax;
@@ -922,7 +963,7 @@ export function runRetirementSimulation(
       const totalNetSurplus = pNetProceeds + sNetProceeds;
 
       // Reinvest into TFSA (up to available room) and Non-Registered account
-      const tfsaAnnualLimit = 7000 * inflationFactor;
+      const tfsaAnnualLimit = 7000 * inflationFactor * yearFraction;
       const pTfsaRoom = Math.max(0, tfsaAnnualLimit - contributionResult.pTfsaContrib);
       const pTfsaReinvest = Math.min(pNetProceeds, pTfsaRoom);
       balances.pTfsa += pTfsaReinvest;
@@ -1330,6 +1371,10 @@ export function runRetirementSimulation(
     yearlyResults.push({
       age,
       year: yearNumber,
+      calendarYear: baseCalendarYear + i,
+      yearFraction,
+      daysRemainingInYear: i === 0 ? firstYearProration.daysRemaining : firstYearProration.daysInYear,
+      isPartialYear,
       isRetired,
       employmentIncome: Math.round(contributionResult.pYearIncome + contributionResult.sYearIncome),
       cppIncome: Math.round(pensions.pCppIncome + pensions.sCppIncome),
@@ -1400,7 +1445,7 @@ export function runRetirementSimulation(
       taxableIncome: Math.round(pTaxable + sTaxable),
       totalTaxPaid: Math.round(totalTaxPaid),
       effectiveTaxRate: (pTaxable + sTaxable > 0 ? totalTaxPaid / (pTaxable + sTaxable) : 0),
-      marginalTaxRate: calculateCanadianTax(pTaxable, province, age, 0).marginalRate,
+      marginalTaxRate: calculateProratedCanadianTax(pTaxable, province, age, 0, yearFraction).marginalRate,
       netSpendableCashflow: Math.round(unifiedNetCashSurplus),
       cashflowGap: Math.round(cashflowGap),
       isRrifMandatory,

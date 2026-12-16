@@ -30,6 +30,7 @@ import {
   PdfThemeId,
   storePdfThemeId
 } from '../utils/pdfThemes';
+import { normalizeDobFields } from '../utils/dateOfBirth';
 
 export type AppView = 'dashboard' | 'inputs' | 'estate' | 'expat';
 export type DashboardTab = 'dashboard' | 'ledger' | 'cashflows' | 'accounts' | 'readiness' | 'stresstest' | 'whatif';
@@ -538,12 +539,12 @@ const loadSavedPlanInputs = (): RetirementInputs => {
         const parsed = JSON.parse(raw);
         const data = parsed.inputs || parsed;
         if (data && typeof data === 'object' && typeof data.currentAge === 'number') {
-          return { ...DEFAULT_INPUTS, ...data };
+          return normalizeDobFields({ ...DEFAULT_INPUTS, ...data });
         }
       }
     } catch (_) {}
   }
-  return DEFAULT_INPUTS;
+  return normalizeDobFields(DEFAULT_INPUTS);
 };
 
 // Compute initial state synchronously on first load
@@ -759,7 +760,8 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
 
   setInputs: (newInputs) => {
     const prevInputs = get().inputs;
-    const nextInputs = typeof newInputs === 'function' ? newInputs(prevInputs) : newInputs;
+    const rawNext = typeof newInputs === 'function' ? newInputs(prevInputs) : newInputs;
+    const nextInputs = normalizeDobFields(rawNext);
     const optimisticSummary = computeOptimisticSummary(nextInputs, get().summary);
 
     set({
@@ -774,10 +776,12 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
   updateField: (field, value) => {
     const prevInputs = get().inputs;
     const nextValue = typeof value === 'function' ? (value as any)(prevInputs[field]) : value;
-    const nextInputs = {
+    const rawNext = {
       ...prevInputs,
       [field]: nextValue
     };
+    const nextInputs =
+      field === 'dateOfBirth' || field === 'spouse' ? normalizeDobFields(rawNext) : rawNext;
     const optimisticSummary = computeOptimisticSummary(nextInputs, get().summary);
 
     set({
@@ -794,9 +798,10 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
   },
 
   selectPreset: (preset) => {
-    const optimisticSummary = computeOptimisticSummary(preset.inputs, get().summary);
+    const normalizedPresetInputs = normalizeDobFields(preset.inputs);
+    const optimisticSummary = computeOptimisticSummary(normalizedPresetInputs, get().summary);
     set({
-      inputs: preset.inputs,
+      inputs: normalizedPresetInputs,
       activePresetId: preset.id,
       optimisticSummary,
       isRecalculatingLedger: true
@@ -818,8 +823,9 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
     }
 
     // 2. Compute pristine blank outputs
-    const blankSim = runRetirementSimulation(BLANK_CANVAS_INPUTS);
-    const blankPulse = calculateSavingsPulse(BLANK_CANVAS_INPUTS, blankSim.summary);
+    const normalizedBlank = normalizeDobFields(BLANK_CANVAS_INPUTS);
+    const blankSim = runRetirementSimulation(normalizedBlank);
+    const blankPulse = calculateSavingsPulse(normalizedBlank, blankSim.summary);
 
     // 3. Clear scheduled worker calculations
     if (debounceTimer) {
@@ -828,7 +834,7 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
     }
 
     set({
-      inputs: BLANK_CANVAS_INPUTS,
+      inputs: normalizedBlank,
       activePresetId: 'blank',
       history: [],
       selectedCompareSnapshotIds: [],
@@ -922,9 +928,10 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
   },
 
   applyAIPersona: (newInputs) => {
-    const optimisticSummary = computeOptimisticSummary(newInputs, get().summary);
+    const normalizedInputs = normalizeDobFields(newInputs);
+    const optimisticSummary = computeOptimisticSummary(normalizedInputs, get().summary);
     set({
-      inputs: newInputs,
+      inputs: normalizedInputs,
       activePresetId: 'custom_ai',
       optimisticSummary,
       isRecalculatingLedger: true

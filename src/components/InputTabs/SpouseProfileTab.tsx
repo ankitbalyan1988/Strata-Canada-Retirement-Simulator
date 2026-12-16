@@ -12,9 +12,15 @@ import {
   getOasAdjustmentText,
   useInputTabDispatch
 } from './inputTabHelpers';
+import {
+  calculateAgeFromDob,
+  estimateDobFromAge,
+  getDobPickerBounds
+} from '../../utils/dateOfBirth';
 
 export const SpouseProfileTab: React.FC<InputTabProps> = React.memo(({ externalInputs, externalOnChange }) => {
-  const { updateSpouseField, updateSpouseEmployerMatch } = useInputTabDispatch(externalOnChange);
+  const { dispatchInputsChange, updateSpouseField, updateSpouseEmployerMatch } = useInputTabDispatch(externalOnChange);
+  const dobBounds = useMemo(() => getDobPickerBounds(), []);
 
   const storeSlice = useSimulationStore(
     useShallow((state) => ({
@@ -89,13 +95,39 @@ export const SpouseProfileTab: React.FC<InputTabProps> = React.memo(({ externalI
         </div>
 
         <div>
-          <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">Current Age</label>
+          <div className="flex items-center justify-between mb-1">
+            <label htmlFor="spouse-dob" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+              Date of Birth
+            </label>
+            <span className="text-[10px] font-mono font-bold text-rose-700 dark:text-rose-300 bg-rose-100/80 dark:bg-rose-500/20 px-1.5 py-0.2 rounded">
+              Age {spouse.currentAge}
+            </span>
+          </div>
           <input
-            type="number"
-            min={18}
-            max={spouse.retirementAge - 1}
-            value={spouse.currentAge}
-            onChange={(e) => updateSpouseField('currentAge', Number(e.target.value))}
+            id="spouse-dob"
+            type="date"
+            min={dobBounds.min}
+            max={dobBounds.max}
+            value={spouse.dateOfBirth || estimateDobFromAge(spouse.currentAge)}
+            onChange={(e) => {
+              const nextDob = e.target.value;
+              const computedAge = calculateAgeFromDob(nextDob);
+              dispatchInputsChange((prev) => {
+                if (!prev.spouse) return prev;
+                const nextAge = computedAge !== null ? Math.max(18, Math.min(85, computedAge)) : prev.spouse.currentAge;
+                const nextRetire = Math.max(nextAge + 1, prev.spouse.retirementAge);
+                return {
+                  ...prev,
+                  spouse: {
+                    ...prev.spouse,
+                    dateOfBirth: nextDob,
+                    currentAge: nextAge,
+                    retirementAge: nextRetire
+                  }
+                };
+              });
+            }}
+            aria-label="Spouse Date of Birth"
             className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white font-mono font-medium"
           />
         </div>

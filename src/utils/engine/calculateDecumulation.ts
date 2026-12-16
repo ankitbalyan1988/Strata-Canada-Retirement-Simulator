@@ -45,8 +45,25 @@ export function calculateDecumulationForYear(
   meltdownOptions?: {
     startAge?: number;
     targetStrategy?: 'bracket1' | 'oas_threshold' | 'even_meltdown';
-  }
+  },
+  yearFraction: number = 1,
+  baseCalendarYear: number = new Date().getFullYear()
 ): DecumulationResult {
+  if (yearFraction <= 0) {
+    return {
+      pRrspWithdrawal: 0,
+      sRrspWithdrawal: 0,
+      pRrifWithdrawal: 0,
+      sRrifWithdrawal: 0,
+      pTfsaWithdrawal: 0,
+      sTfsaWithdrawal: 0,
+      pNonRegWithdrawal: 0,
+      sNonRegWithdrawal: 0,
+      rrifMinimumWithdrawal: 0,
+      isRrifMandatory: Boolean(age >= 72 || (isCouple && spouse && spouseAge !== undefined && spouseAge >= 72)),
+      isRrifMinMet: true
+    };
+  }
   let pRegisteredWithdrawal = 0;
   let sRegisteredWithdrawal = 0;
   let pTfsaWithdrawal = 0;
@@ -62,10 +79,10 @@ export function calculateDecumulationForYear(
   let sRrifMin = 0;
 
   if (isPrimaryRrif && balances.pRrsp > 0) {
-    pRrifMin = balances.pRrsp * getRrifMinimumRate(age);
+    pRrifMin = balances.pRrsp * getRrifMinimumRate(age) * yearFraction;
   }
   if (isSpouseRrif && balances.sRrsp > 0) {
-    sRrifMin = balances.sRrsp * getRrifMinimumRate(spouseAge!);
+    sRrifMin = balances.sRrsp * getRrifMinimumRate(spouseAge!) * yearFraction;
   }
   const rrifMinimumWithdrawal = pRrifMin + sRrifMin;
 
@@ -132,23 +149,23 @@ export function calculateDecumulationForYear(
     const isMeltdownActiveThisYear = age >= meltdownStartAge && age < 72;
 
     if (isMeltdownActiveThisYear) {
-      let targetCeiling = 65000 * inflationFactor;
+      let targetCeiling = 65000 * inflationFactor * yearFraction;
       if (meltdownTarget === 'bracket1') {
         // Federal Bracket 1 (~$57,375 in 2026 indexed)
-        targetCeiling = 57375 * inflationFactor;
+        targetCeiling = 57375 * inflationFactor * yearFraction;
       } else if (meltdownTarget === 'oas_threshold') {
         // OAS Clawback Threshold (~$93,208 in 2026 indexed)
-        targetCeiling = 93208 * inflationFactor;
+        targetCeiling = 93208 * inflationFactor * yearFraction;
       } else if (meltdownTarget === 'even_meltdown') {
         // Even spread across remaining years to 71
         const yearsRemaining = Math.max(1, 72 - age);
-        targetCeiling = Math.max(25000 * inflationFactor, balances.pRrsp / yearsRemaining);
+        targetCeiling = Math.max(25000 * inflationFactor, balances.pRrsp / yearsRemaining) * yearFraction;
       }
 
       if (balances.pRrsp > 0) {
         const availableRoom = Math.max(0, targetCeiling - (guaranteedCash / (isCouple ? 2 : 1)));
         const yearsRemaining = Math.max(1, 72 - age);
-        const minMeltdownSlice = balances.pRrsp / yearsRemaining;
+        const minMeltdownSlice = (balances.pRrsp / yearsRemaining) * yearFraction;
         const targetDraw = meltdownTarget === 'even_meltdown' ? targetCeiling : Math.max(availableRoom, minMeltdownSlice);
         const draw = Math.min(balances.pRrsp, Math.max(pRrifMin, targetDraw));
         pRegisteredWithdrawal += draw;
@@ -157,7 +174,7 @@ export function calculateDecumulationForYear(
       if (isCouple && spouse && spouseAge !== undefined && spouseAge < 72 && balances.sRrsp > 0) {
         const sYearsRemaining = Math.max(1, 72 - spouseAge);
         const availableRoom = Math.max(0, targetCeiling - (guaranteedCash / 2));
-        const sMinMeltdownSlice = balances.sRrsp / sYearsRemaining;
+        const sMinMeltdownSlice = (balances.sRrsp / sYearsRemaining) * yearFraction;
         const sTargetDraw = meltdownTarget === 'even_meltdown' ? targetCeiling : Math.max(availableRoom, sMinMeltdownSlice);
         const draw = Math.min(balances.sRrsp, Math.max(sRrifMin, sTargetDraw));
         sRegisteredWithdrawal += draw;
@@ -207,7 +224,7 @@ export function calculateDecumulationForYear(
   } else if (drawdownStrategy === 'minimize_overall_tax') {
     // 5. Minimize Overall Tax: Bracket smoothing across entire life cycle
     // Target the 2nd federal/provincial tax bracket threshold (~$55k per person inflation adjusted)
-    const smoothBracketTarget = 55000 * inflationFactor;
+    const smoothBracketTarget = 55000 * inflationFactor * yearFraction;
     const pCurrentGuaranteed = guaranteedCash * (isCouple ? 0.5 : 1.0);
     const pRoomInTargetBracket = Math.max(0, smoothBracketTarget - pCurrentGuaranteed);
 
@@ -267,7 +284,7 @@ export function calculateDecumulationForYear(
         balances.sNonReg -= sDraw;
         neededFromPortfolio -= draw;
       }
-      const bridgeRrspTarget = 38000 * inflationFactor;
+      const bridgeRrspTarget = 38000 * inflationFactor * yearFraction;
       if (balances.pRrsp > 0 && neededFromPortfolio > 0) {
         const draw = Math.min(balances.pRrsp, Math.min(bridgeRrspTarget, neededFromPortfolio / 0.8));
         pRegisteredWithdrawal += draw;
@@ -314,7 +331,7 @@ export function calculateDecumulationForYear(
   } else if (drawdownStrategy === 'minimize_post_retirement_tax') {
     // 7. Minimize Post-Retirement Lifetime Tax:
     // Restrict taxable registered withdrawals strictly to Basic Personal Amount (BPA) and lowest bracket
-    const bpaCeiling = 28000 * inflationFactor;
+    const bpaCeiling = 28000 * inflationFactor * yearFraction;
     if (balances.pRrsp > 0) {
       const room = Math.max(0, bpaCeiling - guaranteedCash);
       const draw = Math.min(balances.pRrsp, room);
@@ -428,7 +445,7 @@ export function calculateDecumulationForYear(
   // 3. Deduct withdrawals from custom Non-Reg sub-accounts if present
   if (balances.customAccountsState && balances.customAccountsState.length > 0 && pNonRegWithdrawal > 0) {
     let remainingWithdrawal = pNonRegWithdrawal;
-    const simYear = 2026 + yearIndex;
+    const simYear = baseCalendarYear + yearIndex;
     const liquidAccounts = balances.customAccountsState.filter(
       (a) => a.category !== 'gic' || (a.gicCloseYear && simYear >= a.gicCloseYear)
     );

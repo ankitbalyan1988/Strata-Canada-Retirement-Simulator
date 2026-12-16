@@ -181,7 +181,8 @@ export interface HousingYearResult {
  */
 export function initializeMortgageAndHousingParams(
   inputs: RetirementInputs,
-  isCouple: boolean
+  isCouple: boolean,
+  baseCalendarYear: number = new Date().getFullYear()
 ): MortgageAndHousingParams {
   const re = inputs.realEstate;
   let ownsHome = Boolean(re && re.ownsHome);
@@ -204,7 +205,7 @@ export function initializeMortgageAndHousingParams(
   const isPaidOff = Boolean(ownsHome && !isFuturePurchase && re?.isPaidOff);
   const futurePurchaseAge = Math.max(inputs.currentAge + 1, re?.futurePurchaseAge ?? (inputs.currentAge + 5));
   const yearsToPurchase = Math.max(1, futurePurchaseAge - inputs.currentAge);
-  const futurePurchaseYear = 2026 + yearsToPurchase;
+  const futurePurchaseYear = baseCalendarYear + yearsToPurchase;
   const isBlankHomeFallback = ownsHome && (re?.costOfHome ?? 0) <= 0;
   const fundWithFhsa = isBlankHomeFallback ? true : re?.fundWithFhsa !== false;
   const fundWithHbp = isBlankHomeFallback ? true : (re?.fundWithHbp !== false && re?.useHbp !== false);
@@ -496,8 +497,12 @@ export function calculateMortgageAndHousingForYear(
   params: MortgageAndHousingParams,
   state: HousingYearState,
   balances: HousingYearBalances,
-  isCouple: boolean
+  isCouple: boolean,
+  yearFraction: number = 1,
+  baseCalendarYear: number = new Date().getFullYear(),
+  elapsedYears: number = yearIndex
 ): HousingYearResult {
+  const periodMonths = 12 * Math.max(0, yearFraction);
   const notes: string[] = [];
   let yearHomeValue = 0;
   let remainingMortgage = 0;
@@ -526,19 +531,19 @@ export function calculateMortgageAndHousingForYear(
 
   if (!params.ownsHome) {
     housingStatus = 'renting';
-    rentPaidThisYear = params.currentRentMonthly * 12;
+    rentPaidThisYear = params.currentRentMonthly * periodMonths;
     yearHousingCost = rentPaidThisYear;
   } else if (!params.isFuturePurchase) {
     // CURRENT HOMEOWNER (Purchased in past)
     if (!state.homeSold) {
       activePropertyCount += 1;
-      const currentSimYear = 2026 + yearIndex;
+      const currentSimYear = baseCalendarYear + yearIndex;
       const elapsedMonths = Math.max(0, (currentSimYear - params.mortgageStartYear) * 12);
       if (params.isPaidOff || params.initialMortgagePrincipal <= 0 || elapsedMonths >= params.totalMortgageMonths) {
         remainingMortgage = 0;
         housingStatus = 'mortgage_free';
         mortgagePaidThisYear = 0;
-        yearHousingCost = params.otherOwnershipCostsMonthly * 12;
+        yearHousingCost = params.otherOwnershipCostsMonthly * periodMonths;
       } else {
         remainingMortgage = Math.max(
           0,
@@ -546,14 +551,14 @@ export function calculateMortgageAndHousingForYear(
             params.monthlyMortgagePmt * ((Math.pow(1 + params.monthlyRate, elapsedMonths) - 1) / (params.monthlyRate || 1))
         );
         housingStatus = 'mortgage';
-        mortgagePaidThisYear = params.monthlyMortgagePmt * 12;
-        yearHousingCost = mortgagePaidThisYear + params.otherOwnershipCostsMonthly * 12;
+        mortgagePaidThisYear = params.monthlyMortgagePmt * periodMonths;
+        yearHousingCost = mortgagePaidThisYear + params.otherOwnershipCostsMonthly * periodMonths;
       }
 
-      propertyTaxPaidThisYear = params.monthlyPropertyTax * 12;
-      condoFeesPaidThisYear = params.monthlyCondoFee * 12;
+      propertyTaxPaidThisYear = params.monthlyPropertyTax * periodMonths;
+      condoFeesPaidThisYear = params.monthlyCondoFee * periodMonths;
 
-      yearHomeValue = params.currentHomeMarketVal * Math.pow(1 + params.appreciationRate, yearIndex);
+      yearHomeValue = params.currentHomeMarketVal * Math.pow(1 + params.appreciationRate, elapsedYears);
       yearHomeEquity = Math.max(0, yearHomeValue - remainingMortgage);
       userRealEstateShare = yearHomeEquity * params.ownershipShare;
 
@@ -594,7 +599,7 @@ export function calculateMortgageAndHousingForYear(
       }
     } else {
       housingStatus = 'renting';
-      rentPaidThisYear = params.currentRentMonthly * 12;
+      rentPaidThisYear = params.currentRentMonthly * periodMonths;
       mortgagePaidThisYear = 0;
       yearHousingCost = rentPaidThisYear;
     }
@@ -602,7 +607,7 @@ export function calculateMortgageAndHousingForYear(
     // FUTURE HOME PURCHASE (Primary #1)
     if (age < params.futurePurchaseAge) {
       housingStatus = 'renting';
-      rentPaidThisYear = params.currentRentMonthly * 12;
+      rentPaidThisYear = params.currentRentMonthly * periodMonths;
       mortgagePaidThisYear = 0;
       yearHousingCost = rentPaidThisYear;
       if (yearIndex === 0) {
@@ -810,7 +815,7 @@ export function calculateMortgageAndHousingForYear(
       if (!propState || propState.sold) return;
 
       if (prop.timing === 'current') {
-        const currentSimYear = 2026 + yearIndex;
+        const currentSimYear = baseCalendarYear + yearIndex;
         const elapsedMonths = Math.max(0, (currentSimYear - prop.mortgageStartYear) * 12);
         let propRemMtg = 0;
         let propMtgPaid = 0;
@@ -821,13 +826,13 @@ export function calculateMortgageAndHousingForYear(
             prop.initialMortgagePrincipal * Math.pow(1 + prop.monthlyRate, elapsedMonths) -
               prop.monthlyMortgagePmt * ((Math.pow(1 + prop.monthlyRate, elapsedMonths) - 1) / (prop.monthlyRate || 1))
           );
-          propMtgPaid = prop.monthlyMortgagePmt * 12;
+          propMtgPaid = prop.monthlyMortgagePmt * periodMonths;
         }
 
-        const propVal = prop.currentMarketVal * Math.pow(1 + prop.appreciationRate, yearIndex);
-        const propTaxYr = prop.monthlyPropertyTax * 12;
-        const condoYr = prop.monthlyCondoFee * 12;
-        const rentIncYr = prop.monthlyRentalIncome * 12;
+        const propVal = prop.currentMarketVal * Math.pow(1 + prop.appreciationRate, elapsedYears);
+        const propTaxYr = prop.monthlyPropertyTax * periodMonths;
+        const condoYr = prop.monthlyCondoFee * periodMonths;
+        const rentIncYr = prop.monthlyRentalIncome * periodMonths;
 
         propertyTaxPaidThisYear += propTaxYr;
         condoFeesPaidThisYear += condoYr;

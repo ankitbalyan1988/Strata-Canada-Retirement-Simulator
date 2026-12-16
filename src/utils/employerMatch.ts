@@ -13,12 +13,13 @@ import { EmployerMatchConfig } from '../types/retirement';
 export function calculateEmployerRrspMatch(
   salary: number,
   employeeContribution: number,
-  config?: EmployerMatchConfig
+  config?: EmployerMatchConfig,
+  yearFraction: number = 1
 ): number {
-  if (!config || !config.enabled) return 0;
+  if (!config || !config.enabled || yearFraction <= 0) return 0;
 
   if (config.matchType === 'fixed_dollar') {
-    return Math.max(0, Math.round(config.fixedAnnualAmount || 0));
+    return Math.max(0, Math.round((config.fixedAnnualAmount || 0) * yearFraction));
   }
 
   const matchPercentOfSalary = config.matchPercentOfSalary ?? 4; // default 4% of base salary

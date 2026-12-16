@@ -11,6 +11,7 @@ import { fastSimulateEndNetWorth } from './fastSimulator';
 export interface MilestoneSimulationOptions {
   stopContributionsAge?: number;
   isCoastCheck?: boolean;
+  referenceDate?: Date;
 }
 
 export interface MilestoneEvaluationResult {
@@ -114,6 +115,7 @@ export function evaluateSimulationMilestones(
 
   // 1. Crossover Point: The point at which returns on investment start outgrowing annual living expenses
   for (const row of yearlyResults) {
+    if (row.isPartialYear && (row.yearFraction ?? 1) < 0.5) continue;
     if (row.totalInvestmentGrowth >= row.targetSpendingNominal && row.targetSpendingNominal > 0) {
       crossoverAge = row.age;
       crossoverYear = row.year;
@@ -142,9 +144,10 @@ export function evaluateSimulationMilestones(
 
   // 2. Coast FIRE Milestone: Point where zero future contributions still fully funds intended retirement
   // Optimized: Use fastSimulateEndNetWorth with logarithmic convergence instead of full sequential simulations
-  if (fastSimulateEndNetWorth(inputs, currentAge, stressTest).isFullyFunded) {
+  const fastOpts = simulationOptions?.referenceDate ? { referenceDate: simulationOptions.referenceDate } : undefined;
+  if (fastSimulateEndNetWorth(inputs, currentAge, stressTest, fastOpts).isFullyFunded) {
     coastFireAge = currentAge;
-  } else if (!fastSimulateEndNetWorth(inputs, retirementAge, stressTest).isFullyFunded) {
+  } else if (!fastSimulateEndNetWorth(inputs, retirementAge, stressTest, fastOpts).isFullyFunded) {
     coastFireAge = null;
   } else {
     let low = currentAge + 1;
@@ -152,7 +155,7 @@ export function evaluateSimulationMilestones(
     let best = retirementAge;
     while (low <= high) {
       const mid = Math.floor((low + high) / 2);
-      const testRes = fastSimulateEndNetWorth(inputs, mid, stressTest);
+      const testRes = fastSimulateEndNetWorth(inputs, mid, stressTest, fastOpts);
       if (testRes.isFullyFunded) {
         best = mid;
         high = mid - 1;

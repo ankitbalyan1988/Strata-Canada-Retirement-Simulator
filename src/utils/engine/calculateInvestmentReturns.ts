@@ -50,7 +50,9 @@ export function calculateInvestmentReturnsForYear(
   contributions: InvestmentContributions,
   isRetired: boolean,
   isPrimaryRetired: boolean,
-  stressTest?: StressTestOptions
+  stressTest?: StressTestOptions,
+  yearFraction: number = 1,
+  baseCalendarYear: number = new Date().getFullYear()
 ): InvestmentReturnsResult {
   const notes: string[] = [];
   const ar = inputs.accountReturns;
@@ -61,6 +63,8 @@ export function calculateInvestmentReturnsForYear(
   let fhsaRate = (ar?.fhsaReturn ?? 6.0) / 100;
   let nonRegBaseRate = (isRetired ? (ar?.nonRegPostReturn ?? ar?.nonRegReturn ?? 5.5) : (ar?.nonRegReturn ?? 5.5)) / 100;
 
+  let isShockYearGlobal = false;
+
   // Apply Market Stress Test
   if (stressTest?.enabled) {
     const drop = (stressTest.dropPercent || 10) / 100;
@@ -70,6 +74,7 @@ export function calculateInvestmentReturnsForYear(
       ((stressTest.timing === 'at_retirement' || !stressTest.timing) && age === retirementAge);
 
     if (isShockYear) {
+      isShockYearGlobal = true;
       rrspRate = -drop;
       tfsaRate = -drop;
       fhsaRate = -drop;
@@ -83,19 +88,33 @@ export function calculateInvestmentReturnsForYear(
     }
   }
 
-  const netNonRegReturn = Math.max(-1, nonRegBaseRate - (nonRegYieldTaxRate / 100));
+  // Convert annual return rates to exact period rates for partial first years: (1 + r)^yearFraction - 1
+  // Discrete market crash shocks remain instantaneous un-prorated drawdowns.
+  const toPeriodRate = (annualRate: number, isShock: boolean): number => {
+    if (isShock) return annualRate;
+    if (yearFraction <= 0) return 0;
+    if (yearFraction >= 0.999) return annualRate;
+    return Math.pow(Math.max(0, 1 + annualRate), yearFraction) - 1;
+  };
 
-  const pRrspGrowth = (balances.pRrsp + contributions.pRrspContrib) * rrspRate;
-  const pTfsaGrowth = (balances.pTfsa + contributions.pTfsaContrib) * tfsaRate;
-  const pFhsaGrowth = (balances.pFhsa + contributions.pFhsaContrib) * fhsaRate;
+  const periodRrspRate = toPeriodRate(rrspRate, isShockYearGlobal);
+  const periodTfsaRate = toPeriodRate(tfsaRate, isShockYearGlobal);
+  const periodFhsaRate = toPeriodRate(fhsaRate, isShockYearGlobal);
+  const annualNetNonRegReturn = Math.max(-1, nonRegBaseRate - (nonRegYieldTaxRate / 100));
+  const periodNonRegReturn = toPeriodRate(annualNetNonRegReturn, isShockYearGlobal);
+
+  const pRrspGrowth = (balances.pRrsp + contributions.pRrspContrib) * periodRrspRate;
+  const pTfsaGrowth = (balances.pTfsa + contributions.pTfsaContrib) * periodTfsaRate;
+  const pFhsaGrowth = (balances.pFhsa + contributions.pFhsaContrib) * periodFhsaRate;
   let pNonRegGrowth = 0;
 
   const hasCustomNonReg = Boolean(balances.customAccountsState && balances.customAccountsState.length > 0);
 
   if (hasCustomNonReg) {
-    const simYear = 2026 + yearIndex;
+    const simYear = baseCalendarYear + yearIndex;
     balances.customAccountsState.forEach((acc) => {
       let accRate = acc.expectedReturn / 100;
+      let accShock = false;
 
       // Apply Stress Test shock if active
       if (stressTest?.enabled) {
@@ -107,6 +126,7 @@ export function calculateInvestmentReturnsForYear(
 
         if (isShockYear) {
           accRate = -drop;
+          accShock = true;
         }
       }
 
@@ -125,10 +145,11 @@ export function calculateInvestmentReturnsForYear(
         }
       }
 
-      // Yield tax drag
-      const netAccReturn = Math.max(-1, accRate - (nonRegYieldTaxRate / 100));
+      // Yield tax drag & period compounding
+      const annualNetAccReturn = Math.max(-1, accRate - (nonRegYieldTaxRate / 100));
+      const periodAccReturn = toPeriodRate(annualNetAccReturn, accShock);
       const accContrib = isPrimaryRetired ? 0 : (acc.currentContribution || 0);
-      const accGrowth = (acc.balance + accContrib) * netAccReturn;
+      const accGrowth = (acc.balance + accContrib) * periodAccReturn;
 
       acc.balance += accContrib + accGrowth;
       pNonRegGrowth += accGrowth;
@@ -136,14 +157,14 @@ export function calculateInvestmentReturnsForYear(
 
     balances.pNonReg = balances.customAccountsState.reduce((sum, a) => sum + a.balance, 0);
   } else {
-    pNonRegGrowth = (balances.pNonReg + contributions.pNonRegContrib) * netNonRegReturn;
+    pNonRegGrowth = (balances.pNonReg + contributions.pNonRegContrib) * periodNonRegReturn;
     balances.pNonReg += contributions.pNonRegContrib + pNonRegGrowth;
   }
 
-  const sRrspGrowth = (balances.sRrsp + contributions.sRrspContrib) * rrspRate;
-  const sTfsaGrowth = (balances.sTfsa + contributions.sTfsaContrib) * tfsaRate;
-  const sFhsaGrowth = (balances.sFhsa + contributions.sFhsaContrib) * fhsaRate;
-  const sNonRegGrowth = (balances.sNonReg + contributions.sNonRegContrib) * netNonRegReturn;
+  const sRrspGrowth = (balances.sRrsp + contributions.sRrspContrib) * periodRrspRate;
+  const sTfsaGrowth = (balances.sTfsa + contributions.sTfsaContrib) * periodTfsaRate;
+  const sFhsaGrowth = (balances.sFhsa + contributions.sFhsaContrib) * periodFhsaRate;
+  const sNonRegGrowth = (balances.sNonReg + contributions.sNonRegContrib) * periodNonRegReturn;
 
   const totalGrowth = pRrspGrowth + pTfsaGrowth + pFhsaGrowth + pNonRegGrowth + sRrspGrowth + sTfsaGrowth + sFhsaGrowth + sNonRegGrowth;
 

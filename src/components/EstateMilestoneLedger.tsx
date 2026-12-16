@@ -28,6 +28,7 @@ import {
 } from '../types/estate';
 import { generateEstateMilestoneLedger } from '../utils/estatePlanning';
 import { runWithExcelExportOverlay } from '../utils/excelExportRunner';
+import { formatLedgerGeneratedDate, getCalendarYearForSimYear } from '../utils/dateOfBirth';
 
 export interface EstateMilestoneLedgerProps {
   estateInputs: EstatePlanningInputs;
@@ -73,8 +74,9 @@ export const EstateMilestoneLedger: React.FC<EstateMilestoneLedgerProps> = ({
       // Search term filtering
       if (searchTerm.trim()) {
         const term = searchTerm.toLowerCase();
+        const calendarYear = getCalendarYearForSimYear(row.year);
         const matchAge = String(row.age).includes(term);
-        const matchYear = String(row.year).includes(term);
+        const matchYear = String(calendarYear).includes(term) || String(row.year).includes(term);
         const matchNotes = row.notes.toLowerCase().includes(term);
         const matchRecipient = row.primaryRecipient.toLowerCase().includes(term);
         const matchStatus = row.taxStatus.toLowerCase().includes(term);
@@ -159,6 +161,13 @@ export const EstateMilestoneLedger: React.FC<EstateMilestoneLedgerProps> = ({
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20">
                 Annual Terminal Tax & Liquidation
               </span>
+              <span
+                className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                title="Date this estate ledger was generated"
+              >
+                <Calendar className="w-3 h-3 text-slate-400" />
+                Generated {formatLedgerGeneratedDate()}
+              </span>
               {isFullscreen && (
                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                   Full Screen View
@@ -183,7 +192,7 @@ export const EstateMilestoneLedger: React.FC<EstateMilestoneLedgerProps> = ({
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400 dark:text-slate-500" />
             <input
               type="text"
-              placeholder="Search age, status, note..."
+              placeholder="Search age, year, note..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-1 focus:ring-indigo-500 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-600 w-32 sm:w-44"
@@ -292,7 +301,7 @@ export const EstateMilestoneLedger: React.FC<EstateMilestoneLedgerProps> = ({
               <Calendar className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
               <span>Active Passing Model:</span>
               <span className="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[11px] font-mono">
-                Age {activePassingRow.age} (Yr {activePassingRow.year})
+                Age {activePassingRow.age} ({getCalendarYearForSimYear(activePassingRow.year)})
               </span>
             </span>
             <span className="text-slate-600 dark:text-slate-400">
@@ -391,9 +400,12 @@ export const EstateMilestoneLedger: React.FC<EstateMilestoneLedgerProps> = ({
                     </span>
                   </td>
 
-                  {/* Year */}
-                  <td className="py-2 px-3 text-center text-slate-500 dark:text-slate-400">
-                    {row.year}
+                  {/* Year (Actual Calendar Year) */}
+                  <td
+                    className="py-2 px-3 text-center text-slate-700 dark:text-slate-300 font-semibold"
+                    title={`Simulation Year ${row.year}`}
+                  >
+                    {getCalendarYearForSimYear(row.year)}
                   </td>
 
                   {/* Life Phase */}

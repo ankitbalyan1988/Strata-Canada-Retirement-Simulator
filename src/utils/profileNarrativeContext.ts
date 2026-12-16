@@ -260,7 +260,7 @@ function buildSnapshotRow(label: string, row: YearSimulationResult): KeyYearSnap
   return {
     label,
     age: row.age,
-    calendarYear: 2026 + Math.max(0, row.year - 1),
+    calendarYear: row.calendarYear ?? (new Date().getFullYear() + Math.max(0, row.year - 1)),
     isRetired: row.isRetired,
     employmentIncome: round0(row.employmentIncome + (row.spouseEmploymentIncome || 0)),
     cppAndOas: round0(

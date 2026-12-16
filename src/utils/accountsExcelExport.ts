@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { AccountAnnualRollforward, RetirementInputs, YearSimulationResult } from '../types/retirement';
 import { downloadWorkbook } from './excelExport';
+import { formatLedgerGeneratedIsoDate, getCalendarYearForSimYear } from './dateOfBirth';
 
 export interface AccountExportDescriptor {
   id: string;
@@ -10,6 +11,7 @@ export interface AccountExportDescriptor {
   rows: Array<{
     age: number;
     year: number;
+    calendarYear?: number;
     phase: string;
     roll: AccountAnnualRollforward;
     eventTag: string;
@@ -102,6 +104,7 @@ export function buildTrackedAccountExportDescriptors(
       return {
         age: yr.age,
         year: yr.year,
+        calendarYear: yr.calendarYear ?? getCalendarYearForSimYear(yr.year),
         phase: isRrsp && yr.age >= 72 ? 'RRIF' : yr.isRetired ? 'Retirement' : 'Working',
         roll,
         eventTag: formatRollEventTags(roll, yr, isRrsp)
@@ -281,7 +284,7 @@ export function buildAccountWorksheet(
   });
 
   const clientName = inputs?.userName?.trim();
-  const todayStr = new Date().toLocaleDateString('en-CA');
+  const todayStr = formatLedgerGeneratedIsoDate();
 
   // Row 1: Title Banner
   ws.mergeCells('A1:K1');
@@ -297,7 +300,7 @@ export function buildAccountWorksheet(
   // Row 2: Subtitle / Metadata
   ws.mergeCells('A2:K2');
   const subCell = ws.getCell('A2');
-  subCell.value = `${descriptor.subtitle} | Export View: All Modelled Years (${descriptor.rows.length} Years) | Province: ${inputs.province} | Target Retirement: Age ${inputs.retirementAge} | Generated: ${todayStr}`;
+  subCell.value = `Date Generated: ${todayStr} | ${descriptor.subtitle} | Export View: All Modelled Years (${descriptor.rows.length} Years) | Province: ${inputs.province} | Target Retirement: Age ${inputs.retirementAge}`;
   subCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF475569' } };
   subCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
   subCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
@@ -319,7 +322,7 @@ export function buildAccountWorksheet(
   const headerRowNumber = 5;
   const headers = [
     'Age',
-    'Sim Year',
+    'Year',
     'Phase',
     'Starting Balance ($)',
     'Contributions ($)',
@@ -378,7 +381,7 @@ export function buildAccountWorksheet(
     const rowBg = isRetireTarget ? 'FFFFF1F2' : idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
 
     row.getCell(1).value = entry.age;
-    row.getCell(2).value = entry.year;
+    row.getCell(2).value = entry.calendarYear ?? getCalendarYearForSimYear(entry.year);
     row.getCell(3).value = entry.phase;
     row.getCell(4).value =
       idx === 0 ? roll.startingBalance : { formula: `I${r - 1}`, result: roll.startingBalance };

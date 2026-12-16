@@ -12,6 +12,7 @@ import { generateEstateMilestoneLedger, DEFAULT_ESTATE_INPUTS } from './estatePl
 import { calculateExpatRetirementPlan } from './expatSimulator';
 import { DEFAULT_EXPAT_INPUTS } from './expatCountries';
 import { appendAccountLedgerSheetsToWorkbook } from './accountsExcelExport';
+import { formatLedgerGeneratedIsoDate, getCalendarYearForSimYear } from './dateOfBirth';
 
 export interface ExcelExportOptions {
   data: YearSimulationResult[];
@@ -188,12 +189,12 @@ export function populateSimulationLedgerSheet(
   // Subtitle / Metadata
   worksheet.mergeCells('A2:P2');
   const metaCell = worksheet.getCell('A2');
-  const todayStr = new Date().toLocaleDateString('en-CA');
+  const todayStr = formatLedgerGeneratedIsoDate();
   const clientTag = clientName ? `Client: ${clientName} | ` : '';
   const planInfo = inputs
     ? `Target Retirement: Age ${retirementAge} | Province: ${province} | Housing: ${inputs.realEstate?.ownsHome ? (inputs.realEstate.purchaseType === 'future' ? `Future Buy @ Age ${inputs.realEstate.futurePurchaseAge || 'Future'}` : 'Homeowner') : 'Renting'}`
     : `Target Retirement: Age ${retirementAge} | Province: ${province}`;
-  metaCell.value = `${clientTag}Export View: ${filterLabels[filterMode] || filterMode} | ${planInfo} | Generated: ${todayStr}`;
+  metaCell.value = `Date Generated: ${todayStr} | ${clientTag}Export View: ${filterLabels[filterMode] || filterMode} | ${planInfo}`;
   metaCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF475569' } };
   metaCell.fill = {
     type: 'pattern',
@@ -223,7 +224,7 @@ export function populateSimulationLedgerSheet(
   const headerRowNumber = 5;
   const headers = [
     'Age',
-    'Sim Year',
+    'Year',
     'Phase',
     'RRSP / RRIF ($)',
     'TFSA ($)',
@@ -316,7 +317,7 @@ export function populateSimulationLedgerSheet(
 
     // Col B: Calendar Year
     const cellB = dataRow.getCell(2);
-    cellB.value = row.year;
+    cellB.value = row.calendarYear ?? getCalendarYearForSimYear(row.year);
     cellB.alignment = { vertical: 'middle', horizontal: 'center' };
     cellB.font = { name: 'Calibri', size: 10 };
 
@@ -636,13 +637,13 @@ export function populateEstateLedgerSheet(
   // Subtitle / Metadata (Row 2)
   worksheet.mergeCells('A2:R2');
   const metaCell = worksheet.getCell('A2');
-  const todayStr = new Date().toLocaleDateString('en-CA');
+  const todayStr = formatLedgerGeneratedIsoDate();
   const clientTag = clientName ? `Client: ${clientName} | ` : '';
   const successionTag = estateInputs.hasNextOfKin
     ? (estateInputs.kinCategory === 'spouse' ? 'Spousal Rollover (CRA s.70(6))' : 'Family Heirs & Direct Beneficiaries')
     : (estateInputs.hasValidWill ? `Philanthropic Legacy (${estateInputs.charityAllocationPercent}% Charity)` : 'Intestate / No Will');
   
-  metaCell.value = `${clientTag}Export View: ${filterLabels[filterMode] || filterMode} | Simulated Passing: Age ${passingAge} | Target Retirement: Age ${retirementAge} | Province: ${province} | Structure: ${successionTag} | Generated: ${todayStr}`;
+  metaCell.value = `Date Generated: ${todayStr} | ${clientTag}Export View: ${filterLabels[filterMode] || filterMode} | Simulated Passing: Age ${passingAge} | Target Retirement: Age ${retirementAge} | Province: ${province} | Structure: ${successionTag}`;
   metaCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF475569' } };
   metaCell.fill = {
     type: 'pattern',
@@ -672,7 +673,7 @@ export function populateEstateLedgerSheet(
   const headerRowNumber = 5;
   const headers = [
     'Age',
-    'Sim Year',
+    'Year',
     'Life Phase',
     'RRSP / RRIF ($)',
     'TFSA ($)',
@@ -755,9 +756,9 @@ export function populateEstateLedgerSheet(
     cellA.alignment = { vertical: 'middle', horizontal: 'center' };
     cellA.font = { name: 'Calibri', size: 10, bold: isPassingTarget || isRetireTarget };
 
-    // Col B: Year
+    // Col B: Calendar Year
     const cellB = dataRow.getCell(2);
-    cellB.value = row.year;
+    cellB.value = getCalendarYearForSimYear(row.year);
     cellB.alignment = { vertical: 'middle', horizontal: 'center' };
     cellB.font = { name: 'Calibri', size: 10 };
 
@@ -1111,7 +1112,7 @@ export function populateExpatLedgerSheet(
   // Subtitle / Metadata (Row 2)
   worksheet.mergeCells('A2:U2');
   const metaCell = worksheet.getCell('A2');
-  const todayStr = new Date().toLocaleDateString('en-CA');
+  const todayStr = formatLedgerGeneratedIsoDate();
   const clientTag = clientName ? `Client: ${clientName} | ` : '';
   const oasTag = qualifiesForLifetimeWorldwideOAS
     ? `OAS Worldwide: Qualified (${expatInputs?.yearsLivedInCanadaAfter18 || 20}+ yrs Canada)`
@@ -1120,7 +1121,7 @@ export function populateExpatLedgerSheet(
     ? `CRA Exit Tax: C$${Math.round(departureTaxEstimateCAD).toLocaleString()}`
     : 'CRA Exit Tax: $0 (Exempt/No Taxable Gains)';
   
-  metaCell.value = `${clientTag}Destination: ${destinationCountry.name} (${destinationCountry.currencyCode}) | Emigration: Age ${departureAge} (${departureYear}) | Target Retirement: Age ${retirementAge} | Exchange: 1 CAD = ${exchangeRate} ${destinationCountry.currencyCode} | ${oasTag} | ${exitTaxTag} | View: ${filterLabels[filterMode] || filterMode} | Generated: ${todayStr}`;
+  metaCell.value = `Date Generated: ${todayStr} | ${clientTag}Destination: ${destinationCountry.name} (${destinationCountry.currencyCode}) | Emigration: Age ${departureAge} (${departureYear}) | Target Retirement: Age ${retirementAge} | Exchange: 1 CAD = ${exchangeRate} ${destinationCountry.currencyCode} | ${oasTag} | ${exitTaxTag} | View: ${filterLabels[filterMode] || filterMode}`;
   metaCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF475569' } };
   metaCell.fill = {
     type: 'pattern',
@@ -1150,7 +1151,7 @@ export function populateExpatLedgerSheet(
   const headerRowNumber = 5;
   const headers = [
     'Age',
-    'Sim Year',
+    'Year',
     'Tax Residency & Phase',
     'RRSP / RRIF (CAD)',
     'TFSA (CAD)',
@@ -1240,9 +1241,9 @@ export function populateExpatLedgerSheet(
     cellA.alignment = { vertical: 'middle', horizontal: 'center' };
     cellA.font = { name: 'Calibri', size: 10, bold: isDepartureYear || isRetireTarget };
 
-    // Col B: Year
+    // Col B: Calendar Year
     const cellB = dataRow.getCell(2);
-    cellB.value = row.year;
+    cellB.value = getCalendarYearForSimYear(row.year);
     cellB.alignment = { vertical: 'middle', horizontal: 'center' };
     cellB.font = { name: 'Calibri', size: 10 };
 
@@ -1580,7 +1581,7 @@ export function populateStressTestLedgerSheet(
   // Subtitle / Metadata (Row 2)
   worksheet.mergeCells('A2:R2');
   const metaCell = worksheet.getCell('A2');
-  const todayStr = new Date().toLocaleDateString('en-CA');
+  const todayStr = formatLedgerGeneratedIsoDate();
   const clientTag = clientName ? `Client: ${clientName} | ` : '';
   const solvencyTag = stressDetails.isSolvent
     ? 'Solvency: Fully Funded (Solvent Through Life Expectancy)'
@@ -1590,7 +1591,7 @@ export function populateStressTestLedgerSheet(
     : 'Longevity Horizon (+95 extra years)';
   const deltaTag = `Terminal NW Delta: $${Math.round(stressDetails.terminalNetWorthDelta).toLocaleString()}`;
   
-  metaCell.value = `${clientTag}Historical Shock: ${scenario.description} | ${shockTag} | ${solvencyTag} | ${deltaTag} | Province: ${province} | Generated: ${todayStr}`;
+  metaCell.value = `Date Generated: ${todayStr} | ${clientTag}Historical Shock: ${scenario.description} | ${shockTag} | ${solvencyTag} | ${deltaTag} | Province: ${province}`;
   metaCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF475569' } };
   metaCell.fill = {
     type: 'pattern',
@@ -1620,7 +1621,7 @@ export function populateStressTestLedgerSheet(
   const headerRowNumber = 5;
   const headers = [
     'Age',
-    'Sim Year',
+    'Year',
     'Phase',
     'Shock Event & Severity',
     'RRSP / RRIF ($)',
@@ -1704,7 +1705,7 @@ export function populateStressTestLedgerSheet(
 
     // Col B: Calendar Year
     const cellB = dataRow.getCell(2);
-    cellB.value = row.year;
+    cellB.value = row.calendarYear ?? getCalendarYearForSimYear(row.year);
     cellB.alignment = { vertical: 'middle', horizontal: 'center' };
     cellB.font = { name: 'Calibri', size: 10 };
 
@@ -2238,9 +2239,9 @@ export function populateCashFlowLedgerSheet(
   // Subtitle / Metadata (Row 2)
   worksheet.mergeCells('A2:Q2');
   const metaCell = worksheet.getCell('A2');
-  const todayStr = new Date().toLocaleDateString('en-CA');
+  const todayStr = formatLedgerGeneratedIsoDate();
   const clientTag = clientName ? `Client: ${clientName} | ` : '';
-  metaCell.value = `${clientTag}Target Retirement: Age ${retirementAge} | Province: ${province} | Cash Flow Model: Inflows, Living/Housing/Debt Outflows, Taxes & Savings | Generated: ${todayStr}`;
+  metaCell.value = `Date Generated: ${todayStr} | ${clientTag}Target Retirement: Age ${retirementAge} | Province: ${province} | Cash Flow Model: Inflows, Living/Housing/Debt Outflows, Taxes & Savings`;
   metaCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF475569' } };
   metaCell.fill = {
     type: 'pattern',
@@ -2270,7 +2271,7 @@ export function populateCashFlowLedgerSheet(
   const headerRowNumber = 5;
   const headers = [
     'Age',
-    'Sim Year',
+    'Year',
     'Phase',
     'Employment Salary ($)',
     'CPP & OAS Pensions ($)',
@@ -2354,9 +2355,9 @@ export function populateCashFlowLedgerSheet(
     cellA.alignment = { vertical: 'middle', horizontal: 'center' };
     cellA.font = { name: 'Calibri', size: 10, bold: isRetireTarget };
 
-    // Col B: Year
+    // Col B: Calendar Year
     const cellB = dataRow.getCell(2);
-    cellB.value = row.year;
+    cellB.value = row.calendarYear ?? getCalendarYearForSimYear(row.year);
     cellB.alignment = { vertical: 'middle', horizontal: 'center' };
     cellB.font = { name: 'Calibri', size: 10 };
 

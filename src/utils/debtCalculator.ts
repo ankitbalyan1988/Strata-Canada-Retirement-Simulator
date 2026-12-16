@@ -278,7 +278,8 @@ export function initializeDebtStates(
 export function calculateDebtsForYear(
   states: DebtYearState[],
   age: number,
-  strategy?: DebtRepaymentStrategy
+  strategy?: DebtRepaymentStrategy,
+  yearFraction: number = 1
 ): DebtYearResult {
   let totalAnnualPayment = 0;
   let totalPrincipalPaid = 0;
@@ -337,8 +338,16 @@ export function calculateDebtsForYear(
     }
   }
 
-  // Month-by-month calculation for 12 months
-  for (let m = 0; m < 12; m++) {
+  // Month-by-month calculation for up to 12 * yearFraction months (supports partial first year)
+  const totalMonths = Math.max(0, 12 * yearFraction);
+  const fullMonths = Math.floor(totalMonths);
+  const fractionalMonth = totalMonths - fullMonths;
+  const monthScales: number[] = Array.from({ length: fullMonths }, () => 1);
+  if (fractionalMonth > 1e-6) {
+    monthScales.push(fractionalMonth);
+  }
+
+  for (const monthScale of monthScales) {
     // Determine dynamic avalanche or snowball priority if global strategy is active
     let avalancheTargetId: string | null = null;
     let snowballTargetId: string | null = null;
@@ -363,7 +372,7 @@ export function calculateDebtsForYear(
       if (age < s.startAge || s.remainingBalance <= 0) continue;
 
       const r = s.interestRate > 0 ? (s.interestRate / 100) / 12 : 0;
-      const monthlyInt = s.remainingBalance * r;
+      const monthlyInt = s.remainingBalance * r * monthScale;
       const payoff = s.remainingBalance + monthlyInt;
 
       // Base monthly payment + per-debt extra payment + global strategy extra payment
@@ -372,12 +381,12 @@ export function calculateDebtsForYear(
         extraThisMonth += globalExtra;
       }
 
-      const totalAttemptedPmt = s.monthlyPayment + extraThisMonth;
+      const totalAttemptedPmt = (s.monthlyPayment + extraThisMonth) * monthScale;
       const actualPmt = Math.min(totalAttemptedPmt, payoff);
       const princ = Math.max(0, actualPmt - monthlyInt);
 
       s.remainingBalance = Math.max(0, s.remainingBalance - princ);
-      s.monthsRemaining = Math.max(0, s.monthsRemaining - 1);
+      s.monthsRemaining = Math.max(0, s.monthsRemaining - monthScale);
 
       totalAnnualPayment += actualPmt;
       totalPrincipalPaid += princ;

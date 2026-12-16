@@ -89,6 +89,7 @@ export interface StressTestOptions {
 export interface SimulationOptions {
   stopContributionsAge?: number;
   isCoastCheck?: boolean;
+  referenceDate?: Date;
 }
 
 export interface CareerDisruption {
@@ -150,6 +151,7 @@ export interface MonthlyExpenseEstimates {
 
 export interface SpouseInputs {
   name: string;
+  dateOfBirth?: string; // ISO YYYY-MM-DD date of birth; automatically calculates currentAge
   currentAge: number;
   retirementAge: number;
   annualIncome: number;
@@ -295,6 +297,7 @@ export interface AccountReturnRates {
 export interface RetirementInputs {
   // Personal & Marital Status
   userName?: string; // Primary planner full name (e.g. Jordan Miller)
+  dateOfBirth?: string; // ISO YYYY-MM-DD date of birth; automatically calculates currentAge
   maritalStatus: MaritalStatus;
   currentAge: number;
   retirementAge: number;
@@ -393,6 +396,10 @@ export interface MilestoneBadge {
 export interface YearSimulationResult {
   age: number;
   year: number;
+  calendarYear?: number;
+  yearFraction?: number;
+  daysRemainingInYear?: number;
+  isPartialYear?: boolean;
   isRetired: boolean;
 
   // Incomes

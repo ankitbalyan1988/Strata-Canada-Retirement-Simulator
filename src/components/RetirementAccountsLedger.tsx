@@ -8,6 +8,7 @@ import { useSimulationStore } from '../store/useSimulationStore';
 import { SectionCollapseButton } from './SectionCollapseButton';
 import { runWithExcelExportOverlay } from '../utils/excelExportRunner';
 import type { AccountExportDescriptor } from '../utils/accountsExcelExport';
+import { formatLedgerGeneratedDate, getCalendarYearForSimYear } from '../utils/dateOfBirth';
 import {
   Wallet,
   ShieldCheck,
@@ -26,7 +27,8 @@ import {
   Users,
   User,
   SlidersHorizontal,
-  ArrowUpRight
+  ArrowUpRight,
+  Calendar
 } from 'lucide-react';
 
 type OwnerScope = 'combined' | 'primary' | 'spouse';
@@ -36,6 +38,9 @@ interface AccountScheduleEntry {
   age: number;
   year: number;
   calendarYear: number;
+  isPartialYear?: boolean;
+  daysRemainingInYear?: number;
+  yearFraction?: number;
   isRetired: boolean;
   isRrifActive: boolean;
   isRetirementRow: boolean;
@@ -224,7 +229,10 @@ function buildDefinitionFromRows(
     return {
       age: yr.age,
       year: yr.year,
-      calendarYear: baseCalendarYear + idx,
+      calendarYear: yr.calendarYear ?? getCalendarYearForSimYear(yr.year),
+      isPartialYear: yr.isPartialYear,
+      daysRemainingInYear: yr.daysRemainingInYear,
+      yearFraction: yr.yearFraction,
       isRetired: yr.isRetired,
       isRrifActive: Boolean(config.isRrsp && yr.age >= 72),
       isRetirementRow: yr.age === retirementAge,
@@ -401,6 +409,13 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
                     Var {formatCurrency(Math.max(account.maxRowVariance, account.cumulativeVariance), true, false)}
                   </span>
                 )}
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/70"
+                  title="Date this account ledger was generated"
+                >
+                  <Calendar className="w-3 h-3 text-slate-400" />
+                  Generated {formatLedgerGeneratedDate()}
+                </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {account.subtitle}
@@ -628,12 +643,21 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
                             </div>
                           </td>
 
-                          {/* Year */}
+                          {/* Year (Actual Calendar Year) */}
                           <td
-                            className="py-2 px-2.5 text-center font-mono text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap"
-                            title={`Calendar year ${entry.calendarYear}`}
+                            className="py-2 px-2.5 text-center font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                            title={
+                              entry.isPartialYear
+                                ? `Simulation Year ${entry.year} • Prorated for remaining ${entry.daysRemainingInYear ?? 0} days of ${entry.calendarYear} (${((entry.yearFraction ?? 0) * 100).toFixed(1)}% of year)`
+                                : `Simulation Year ${entry.year}`
+                            }
                           >
-                            {entry.year}
+                            <div>{entry.calendarYear}</div>
+                            {entry.isPartialYear && (
+                              <div className="text-[9px] font-sans font-semibold text-amber-600 dark:text-amber-400 leading-tight mt-0.5">
+                                {(entry.daysRemainingInYear ?? 0) === 0 ? 'Year-end' : `${entry.daysRemainingInYear}d left`}
+                              </div>
+                            )}
                           </td>
 
                           {/* Phase */}
@@ -1278,6 +1302,7 @@ export const RetirementAccountsLedger: React.FC<RetirementAccountsLedgerProps> =
         rows: def.entries.map((e) => ({
           age: e.age,
           year: e.year,
+          calendarYear: e.calendarYear,
           phase: e.isRrifActive ? 'RRIF' : e.isRetired ? 'Retirement' : 'Working',
           roll: e.roll,
           eventTag: e.eventTags.join(', ')
@@ -1386,6 +1411,13 @@ export const RetirementAccountsLedger: React.FC<RetirementAccountsLedgerProps> =
                     Audit Check Warning
                   </span>
                 )}
+                <span
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                  title="Date these account ledgers were generated"
+                >
+                  <Calendar className="w-3 h-3 text-slate-400" />
+                  Generated {formatLedgerGeneratedDate()}
+                </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Annual opening balance, contributions, withdrawals, interest earned, and closing

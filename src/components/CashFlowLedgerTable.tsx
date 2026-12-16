@@ -27,6 +27,7 @@ import { useSimulationStore } from '../store/useSimulationStore';
 import { runWithExcelExportOverlay } from '../utils/excelExportRunner';
 import { SectionCollapseButton } from './SectionCollapseButton';
 import { getBufferAccountLabel, resolveCashflowBufferOrder } from '../utils/engine/calculateLifeEvents';
+import { formatLedgerGeneratedDate, getCalendarYearForSimYear } from '../utils/dateOfBirth';
 
 export interface CashFlowLedgerTableProps {
   yearlyResults?: YearSimulationResult[];
@@ -133,9 +134,21 @@ const CashFlowLedgerRow: React.FC<CashFlowLedgerRowProps> = React.memo(({
         </div>
       </td>
 
-      {/* Year */}
-      <td className="py-2 px-3 text-center text-slate-500 dark:text-slate-400 font-mono text-[11px]">
-        {yr.year}
+      {/* Year (Actual Calendar Year) */}
+      <td
+        className="py-2 px-3 text-center text-slate-700 dark:text-slate-300 font-mono text-[11px] font-semibold whitespace-nowrap"
+        title={
+          yr.isPartialYear
+            ? `Simulation Year ${yr.year} • Prorated for remaining ${yr.daysRemainingInYear ?? 0} days of ${yr.calendarYear ?? getCalendarYearForSimYear(yr.year)} (${((yr.yearFraction ?? 0) * 100).toFixed(1)}% of year)`
+            : `Simulation Year ${yr.year}`
+        }
+      >
+        <div>{yr.calendarYear ?? getCalendarYearForSimYear(yr.year)}</div>
+        {yr.isPartialYear && (
+          <div className="text-[9px] font-sans font-semibold text-amber-600 dark:text-amber-400 leading-tight mt-0.5">
+            {(yr.daysRemainingInYear ?? 0) === 0 ? 'Year-end' : `${yr.daysRemainingInYear}d left`}
+          </div>
+        )}
       </td>
 
       {/* Phase */}
@@ -529,8 +542,9 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
     return yearlyResults.filter((yr) => {
       // Search query filter
       if (query) {
+        const calendarYear = yr.calendarYear ?? getCalendarYearForSimYear(yr.year);
         const matchAge = String(yr.age).includes(query);
-        const matchYear = String(yr.year).includes(query);
+        const matchYear = String(calendarYear).includes(query) || String(yr.year).includes(query);
         const matchNotes = yr.notes?.some((n) => n.toLowerCase().includes(query));
         const matchBadges = yr.milestoneBadges?.some(
           (b) => b.label.toLowerCase().includes(query) || b.shortLabel.toLowerCase().includes(query)
@@ -691,10 +705,17 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
               <Table className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2 flex-wrap">
                 Annual Cash Flow & Tax Liability Ledger
                 <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                   {filteredData.length} {filteredData.length === 1 ? 'Year' : 'Years'}
+                </span>
+                <span
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                  title="Date this ledger was generated"
+                >
+                  <Calendar className="w-3 h-3 text-slate-400 dark:text-slate-500" />
+                  <span>Generated {formatLedgerGeneratedDate()}</span>
                 </span>
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">

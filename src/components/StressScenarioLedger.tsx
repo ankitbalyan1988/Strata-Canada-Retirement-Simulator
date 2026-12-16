@@ -4,6 +4,7 @@ import { RetirementInputs, YearSimulationResult } from '../types/retirement';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { runWithExcelExportOverlay } from '../utils/excelExportRunner';
+import { formatLedgerGeneratedDate, getCalendarYearForSimYear } from '../utils/dateOfBirth';
 import {
   Table,
   Search,
@@ -121,9 +122,6 @@ const StressScenarioLedgerRow: React.FC<StressScenarioLedgerRowProps> = React.me
           <span className="font-bold text-slate-900 dark:text-white text-xs">
             Age {row.age}
           </span>
-          <span className="text-[10px] text-slate-400 font-mono">
-            ({row.year})
-          </span>
 
           {isShockYear && (
             <span className="text-[9px] px-1.5 py-0.2 rounded font-bold uppercase tracking-wider bg-rose-600 text-white animate-pulse">
@@ -149,6 +147,23 @@ const StressScenarioLedgerRow: React.FC<StressScenarioLedgerRowProps> = React.me
             </span>
           )}
         </div>
+      </td>
+
+      {/* Calendar Year */}
+      <td
+        className="py-2 px-2.5 text-center font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap"
+        title={
+          row.isPartialYear
+            ? `Simulation Year ${row.year} • Prorated for remaining ${row.daysRemainingInYear ?? 0} days of ${row.calendarYear ?? getCalendarYearForSimYear(row.year)} (${((row.yearFraction ?? 0) * 100).toFixed(1)}% of year)`
+            : `Simulation Year ${row.year}`
+        }
+      >
+        <div>{row.calendarYear ?? getCalendarYearForSimYear(row.year)}</div>
+        {row.isPartialYear && (
+          <div className="text-[9px] font-sans font-semibold text-amber-600 dark:text-amber-400 leading-tight mt-0.5">
+            {(row.daysRemainingInYear ?? 0) === 0 ? 'Year-end' : `${row.daysRemainingInYear}d left`}
+          </div>
+        )}
       </td>
 
       {/* Total Net Worth */}
@@ -443,8 +458,9 @@ const StressScenarioLedgerComponent: React.FC<StressScenarioLedgerProps> = (prop
     return yearlyResults.filter((yr) => {
       // Search
       if (normalizedSearch) {
+        const calendarYear = yr.calendarYear ?? getCalendarYearForSimYear(yr.year);
         const matchAge = String(yr.age).includes(normalizedSearch);
-        const matchYear = String(yr.year).includes(normalizedSearch);
+        const matchYear = String(calendarYear).includes(normalizedSearch) || String(yr.year).includes(normalizedSearch);
         const matchNotes = yr.notes.some((n) => n.toLowerCase().includes(normalizedSearch));
         const matchBadges = yr.milestoneBadges?.some((b) =>
           b.label.toLowerCase().includes(normalizedSearch)
@@ -570,7 +586,7 @@ const StressScenarioLedgerComponent: React.FC<StressScenarioLedgerProps> = (prop
 
       return [
         yr.age,
-        yr.year,
+        yr.calendarYear ?? getCalendarYearForSimYear(yr.year),
         yr.isRetired ? 'Retirement' : 'Accumulation',
         isShock ? `Shock -${shockDropPercent}%` : 'Normal',
         Math.round(yr.totalNetWorth),
@@ -638,6 +654,13 @@ const StressScenarioLedgerComponent: React.FC<StressScenarioLedgerProps> = (prop
                 </span>
                 <span className="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                   Shock @ Age {shockAge} ({shockDropPercent > 0 ? `-${shockDropPercent}%` : '+Longevity'})
+                </span>
+                <span
+                  className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                  title="Date this stress test ledger was generated"
+                >
+                  <Calendar className="w-3 h-3 text-slate-400" />
+                  Generated {formatLedgerGeneratedDate()}
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -1110,10 +1133,10 @@ const StressScenarioLedgerComponent: React.FC<StressScenarioLedgerProps> = (prop
               <input
                 ref={searchInputRef}
                 type="text"
-                placeholder="Search age, note..."
+                placeholder="Search age, year, note..."
                 defaultValue=""
                 onChange={handleSearchChange}
-                className="pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-1 focus:ring-rose-500 text-slate-800 dark:text-slate-200 w-28 sm:w-36"
+                className="pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-1 focus:ring-rose-500 text-slate-800 dark:text-slate-200 w-32 sm:w-40"
               />
             </div>
 
@@ -1173,6 +1196,7 @@ const StressScenarioLedgerComponent: React.FC<StressScenarioLedgerProps> = (prop
             <thead className="bg-slate-50 dark:bg-slate-800/90 sticky top-0 z-10 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-semibold uppercase text-[10px] tracking-wider select-none shadow-2xs">
               <tr>
                 <th className="py-2.5 px-3 min-w-[140px]">Age / Phase</th>
+                <th className="py-2.5 px-2.5 text-center min-w-[64px]">Year</th>
                 <th className="py-2.5 px-3 text-right font-bold text-slate-900 dark:text-white bg-slate-100/60 dark:bg-slate-800/60 min-w-[120px]">
                   Total Net Worth
                 </th>
@@ -1228,7 +1252,7 @@ const StressScenarioLedgerComponent: React.FC<StressScenarioLedgerProps> = (prop
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-mono text-[11px]">
               {filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={18} className="py-12 text-center text-slate-400 dark:text-slate-500 font-sans text-xs">
+                  <td colSpan={19} className="py-12 text-center text-slate-400 dark:text-slate-500 font-sans text-xs">
                     No simulation years match the current search or filter criteria.
                   </td>
                 </tr>

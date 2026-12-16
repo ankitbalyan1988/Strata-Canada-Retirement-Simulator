@@ -5,7 +5,7 @@ import {
   LifeEventKind,
   RetirementInputs
 } from '../../types/retirement';
-import { calculateCanadianTax, TFSA_ANNUAL_LIMIT } from '../canadianTax';
+import { calculateProratedCanadianTax, TFSA_ANNUAL_LIMIT } from '../canadianTax';
 import { ContributionBalances } from './calculateContributions';
 
 export const DEFAULT_CASHFLOW_BUFFER_ORDER: CashflowBufferAccount[] = ['nonReg', 'tfsa', 'rrsp'];
@@ -297,7 +297,8 @@ export function fundLiquidCashDeficit(
   existingPrimaryTaxable: number,
   bufferOrder?: CashflowBufferAccount[],
   existingSpouseTaxable: number = 0,
-  spouseAge?: number
+  spouseAge?: number,
+  yearFraction: number = 1
 ): LiquidDeficitDrawResult {
   if (deficitAmount <= 1) {
     return {
@@ -376,9 +377,9 @@ export function fundLiquidCashDeficit(
     } else if (account === 'rrsp') {
       const totalRrsp = Math.max(0, balances.pRrsp) + (isCouple ? Math.max(0, balances.sRrsp) : 0);
       if (totalRrsp > 0) {
-        const pBaseTaxObj = calculateCanadianTax(existingPrimaryTaxable, province, age, 0);
+        const pBaseTaxObj = calculateProratedCanadianTax(existingPrimaryTaxable, province, age, 0, yearFraction);
         const sAgeVal = spouseAge ?? age;
-        const sBaseTaxObj = isCouple ? calculateCanadianTax(existingSpouseTaxable, province, sAgeVal, 0) : { totalTax: 0, marginalRate: 0 };
+        const sBaseTaxObj = isCouple ? calculateProratedCanadianTax(existingSpouseTaxable, province, sAgeVal, 0, yearFraction) : { totalTax: 0, marginalRate: 0 };
 
         // Iterative 3-pass gross-up solver so net after-tax RRSP proceeds match `needed` accurately across CRA tax brackets
         const pRatio = balances.pRrsp > 0 ? balances.pRrsp / totalRrsp : 0;
@@ -393,10 +394,10 @@ export function fundLiquidCashDeficit(
           const sTry = isCouple ? Math.min(balances.sRrsp, Math.max(0, grossGuess - pTry)) : 0;
           const pTaxDelta = Math.max(
             0,
-            calculateCanadianTax(existingPrimaryTaxable + pTry, province, age, 0).totalTax - pBaseTaxObj.totalTax
+            calculateProratedCanadianTax(existingPrimaryTaxable + pTry, province, age, 0, yearFraction).totalTax - pBaseTaxObj.totalTax
           );
           const sTaxDelta = isCouple && sTry > 0
-            ? Math.max(0, calculateCanadianTax(existingSpouseTaxable + sTry, province, sAgeVal, 0).totalTax - sBaseTaxObj.totalTax)
+            ? Math.max(0, calculateProratedCanadianTax(existingSpouseTaxable + sTry, province, sAgeVal, 0, yearFraction).totalTax - sBaseTaxObj.totalTax)
             : 0;
           const netProceeds = Math.max(0, pTry + sTry - pTaxDelta - sTaxDelta);
           const diff = needed - netProceeds;
@@ -413,10 +414,10 @@ export function fundLiquidCashDeficit(
         balances.sRrsp = Math.max(0, balances.sRrsp - sDraw);
 
         const pTaxAdded = pDraw > 0
-          ? Math.max(0, calculateCanadianTax(existingPrimaryTaxable + pDraw, province, age, 0).totalTax - pBaseTaxObj.totalTax)
+          ? Math.max(0, calculateProratedCanadianTax(existingPrimaryTaxable + pDraw, province, age, 0, yearFraction).totalTax - pBaseTaxObj.totalTax)
           : 0;
         const sTaxAdded = isCouple && sDraw > 0
-          ? Math.max(0, calculateCanadianTax(existingSpouseTaxable + sDraw, province, sAgeVal, 0).totalTax - sBaseTaxObj.totalTax)
+          ? Math.max(0, calculateProratedCanadianTax(existingSpouseTaxable + sDraw, province, sAgeVal, 0, yearFraction).totalTax - sBaseTaxObj.totalTax)
           : 0;
 
         const netFromRrsp = Math.max(0, actualGross - pTaxAdded - sTaxAdded);

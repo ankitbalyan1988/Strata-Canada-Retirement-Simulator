@@ -21,6 +21,11 @@ import { createDefaultAdditionalProperty } from '../AdditionalPropertiesManager'
 import { TaxRuleTooltip } from '../TaxRuleTooltip';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { InputTabProps, useInputTabDispatch } from './inputTabHelpers';
+import {
+  calculateAgeFromDob,
+  estimateDobFromAge,
+  getDobPickerBounds
+} from '../../utils/dateOfBirth';
 
 export const PrimaryProfileTab: React.FC<InputTabProps> = React.memo(({ externalInputs, externalOnChange }) => {
   const setActiveTab = useSimulationStore((state) => state.setActiveInputTab);
@@ -49,6 +54,7 @@ export const PrimaryProfileTab: React.FC<InputTabProps> = React.memo(({ external
       return {
         maritalStatus: inp.maritalStatus,
         userName: inp.userName,
+        dateOfBirth: inp.dateOfBirth,
         currentAge: inp.currentAge,
         retirementAge: inp.retirementAge,
         lifeExpectancy: inp.lifeExpectancy,
@@ -80,7 +86,10 @@ export const PrimaryProfileTab: React.FC<InputTabProps> = React.memo(({ external
 
   const isMarried = (externalInputs ? externalInputs.maritalStatus : storeSlice.maritalStatus) === 'married';
   const userName = externalInputs ? externalInputs.userName : storeSlice.userName;
+  const rawDateOfBirth = externalInputs ? externalInputs.dateOfBirth : storeSlice.dateOfBirth;
   const currentAge = externalInputs ? externalInputs.currentAge : storeSlice.currentAge;
+  const dateOfBirth = rawDateOfBirth || estimateDobFromAge(currentAge);
+  const dobBounds = useMemo(() => getDobPickerBounds(), []);
   const retirementAge = externalInputs ? externalInputs.retirementAge : storeSlice.retirementAge;
   const lifeExpectancy = externalInputs ? externalInputs.lifeExpectancy : storeSlice.lifeExpectancy;
   const currentAnnualIncome = externalInputs ? externalInputs.currentAnnualIncome : storeSlice.currentAnnualIncome;
@@ -181,22 +190,45 @@ export const PrimaryProfileTab: React.FC<InputTabProps> = React.memo(({ external
           <h5 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">Timeline Assumptions</h5>
 
           <div>
-            <div className="flex justify-between items-center text-xs font-semibold mb-1">
-              <span className="text-slate-700 dark:text-slate-300 flex items-center gap-1">
-                Current Age:
+            <div className="flex justify-between items-center text-xs font-semibold mb-1.5">
+              <label htmlFor="primary-dob" className="text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5 text-indigo-500" />
+                <span>Date of Birth:</span>
                 <TaxRuleTooltip ruleId="current_age" size="xs" />
+              </label>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200/80 dark:border-indigo-500/30 text-indigo-700 dark:text-indigo-300 font-mono text-[11px] font-bold">
+                Age: {currentAge} yrs
               </span>
-              <span className="text-indigo-600 dark:text-indigo-400 font-mono font-bold">{currentAge} years old</span>
             </div>
             <input
-              type="range" inputMode="none"
-              min={20}
-              max={retirementAge - 1}
-              value={currentAge}
-              onChange={(e) => updateField('currentAge', Number(e.target.value))}
-              aria-label="Current Age"
-              className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-lg cursor-pointer accent-indigo-600 dark:accent-indigo-500"
+              id="primary-dob"
+              type="date"
+              min={dobBounds.min}
+              max={dobBounds.max}
+              value={dateOfBirth}
+              onChange={(e) => {
+                const nextDob = e.target.value;
+                const computedAge = calculateAgeFromDob(nextDob);
+                dispatchInputsChange((prev) => {
+                  const base = prev ?? getFullInputsSnapshot();
+                  const nextAge = computedAge !== null ? Math.max(18, Math.min(85, computedAge)) : base.currentAge;
+                  const nextRetire = Math.max(nextAge + 1, base.retirementAge);
+                  const nextLife = Math.max(nextRetire + 5, base.lifeExpectancy);
+                  return {
+                    ...base,
+                    dateOfBirth: nextDob,
+                    currentAge: nextAge,
+                    retirementAge: nextRetire,
+                    lifeExpectancy: nextLife
+                  };
+                });
+              }}
+              aria-label="Primary Date of Birth"
+              className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm font-mono font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none transition"
             />
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 block">
+              Current age ({currentAge} years old) is calculated automatically from your date of birth.
+            </span>
           </div>
 
           <div>

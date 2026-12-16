@@ -38,6 +38,7 @@ import { useSimulationStore } from '../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { getEffectiveDebts } from '../utils/debtCalculator';
 import { runWithExcelExportOverlay } from '../utils/excelExportRunner';
+import { formatLedgerGeneratedDate, getCalendarYearForSimYear } from '../utils/dateOfBirth';
 
 interface LedgerAiExplanation {
   summary: string;
@@ -293,6 +294,23 @@ const MilestoneTableRow: React.FC<MilestoneTableRowProps> = React.memo(({
             <Sparkles className="w-3 h-3" />
           </button>
         </div>
+      </td>
+
+      {/* Calendar Year */}
+      <td
+        className="py-2.5 px-2.5 text-center font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap"
+        title={
+          row.isPartialYear
+            ? `Simulation Year ${row.year} • Prorated for remaining ${row.daysRemainingInYear ?? 0} days of ${row.calendarYear ?? getCalendarYearForSimYear(row.year)} (${((row.yearFraction ?? 0) * 100).toFixed(1)}% of year)`
+            : `Simulation Year ${row.year}`
+        }
+      >
+        <div>{row.calendarYear ?? getCalendarYearForSimYear(row.year)}</div>
+        {row.isPartialYear && (
+          <div className="text-[9px] font-sans font-semibold text-amber-600 dark:text-amber-400 leading-tight mt-0.5">
+            {(row.daysRemainingInYear ?? 0) === 0 ? 'Year-end' : `${row.daysRemainingInYear}d left`}
+          </div>
+        )}
       </td>
 
       {/* RRSP Balance (Age < 72) */}
@@ -826,14 +844,16 @@ const MilestoneTableComponent: React.FC<MilestoneTableProps> = (props) => {
     return yearlyResults.filter((yr) => {
       // Search filter
       if (normalizedSearch) {
+        const calendarYear = yr.calendarYear ?? getCalendarYearForSimYear(yr.year);
         const matchAge = String(yr.age).includes(normalizedSearch);
+        const matchYear = String(calendarYear).includes(normalizedSearch) || String(yr.year).includes(normalizedSearch);
         const matchNotes = yr.notes.some((n) => n.toLowerCase().includes(normalizedSearch));
         const matchBadges = yr.milestoneBadges?.some(
           (b) =>
             b.label.toLowerCase().includes(normalizedSearch) ||
             b.shortLabel.toLowerCase().includes(normalizedSearch)
         );
-        if (!matchAge && !matchNotes && !matchBadges) return false;
+        if (!matchAge && !matchYear && !matchNotes && !matchBadges) return false;
       }
 
       if (filterMode === 'retirement') {
@@ -1186,6 +1206,13 @@ const MilestoneTableComponent: React.FC<MilestoneTableProps> = (props) => {
             </span>
             <h3 className="font-bold text-slate-900 dark:text-slate-50 text-base flex items-center gap-2 flex-wrap">
               <span>Annual Simulation Ledger & Milestone Schedule</span>
+              <span
+                className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                title="Date this simulation ledger was generated"
+              >
+                <Calendar className="w-3 h-3 text-slate-400 dark:text-slate-500" />
+                <span>Generated {formatLedgerGeneratedDate()}</span>
+              </span>
               {isFullscreen && (
                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                   Full Screen View
@@ -1275,10 +1302,10 @@ const MilestoneTableComponent: React.FC<MilestoneTableProps> = (props) => {
             <input
               ref={searchInputRef}
               type="text"
-              placeholder="Search age, note..."
+              placeholder="Search age, year, note..."
               defaultValue=""
               onChange={handleSearchChange}
-              className="pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-600 w-28 sm:w-36"
+              className="pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-600 w-32 sm:w-40"
             />
           </div>
 
@@ -1998,6 +2025,7 @@ const MilestoneTableComponent: React.FC<MilestoneTableProps> = (props) => {
           <thead className="bg-slate-50 dark:bg-slate-800/90 sticky top-0 z-10 border-b border-slate-200 dark:border-slate-700/80 text-slate-600 dark:text-slate-400 font-semibold uppercase text-[10px] tracking-wider">
             <tr>
               <th className="py-2.5 px-3 min-w-[190px]">Age / Milestone Phase</th>
+              <th className="py-2.5 px-2.5 text-center min-w-[64px]">Year</th>
               <th className="py-2.5 px-3 text-right min-w-[110px]">RRSP</th>
               <th className="py-2.5 px-3 text-right min-w-[135px]">RRIF & CRA Min</th>
               <th className="py-2.5 px-3 text-right">TFSA</th>
@@ -2023,7 +2051,7 @@ const MilestoneTableComponent: React.FC<MilestoneTableProps> = (props) => {
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-mono text-[11px]">
             {filteredData.length === 0 ? (
               <tr>
-                <td colSpan={17} className="py-8 text-center text-slate-400 dark:text-slate-500 font-sans text-xs">
+                <td colSpan={18} className="py-8 text-center text-slate-400 dark:text-slate-500 font-sans text-xs">
                   No simulation years match the current search or filter criteria.
                 </td>
               </tr>
@@ -2031,7 +2059,7 @@ const MilestoneTableComponent: React.FC<MilestoneTableProps> = (props) => {
 
             {paddingTop > 0 && (
               <tr>
-                <td style={{ height: `${paddingTop}px` }} colSpan={17} />
+                <td style={{ height: `${paddingTop}px` }} colSpan={18} />
               </tr>
             )}
 
@@ -2057,7 +2085,7 @@ const MilestoneTableComponent: React.FC<MilestoneTableProps> = (props) => {
             })}
             {paddingBottom > 0 && (
               <tr>
-                <td style={{ height: `${paddingBottom}px` }} colSpan={17} />
+                <td style={{ height: `${paddingBottom}px` }} colSpan={18} />
               </tr>
             )}
           </tbody>

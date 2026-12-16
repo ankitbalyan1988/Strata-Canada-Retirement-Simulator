@@ -3,6 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { YearSimulationResult, RetirementInputs, SimulationSummary } from '../types/retirement';
 import { ExpatInputs, ExpatSimulationSummary, ExpatYearResult } from '../types/expat';
 import { runWithExcelExportOverlay } from '../utils/excelExportRunner';
+import { formatLedgerGeneratedDate, getCalendarYearForSimYear } from '../utils/dateOfBirth';
 import { 
   Table, 
   Search, 
@@ -23,7 +24,8 @@ import {
   Maximize2,
   Minimize2,
   Loader2,
-  X
+  X,
+  Calendar
 } from 'lucide-react';
 
 export interface ExpatMilestoneLedgerProps {
@@ -90,6 +92,10 @@ export const ExpatMilestoneLedger: React.FC<ExpatMilestoneLedgerProps> = ({
   interface MergedExpatLedgerRow {
     age: number;
     year: number;
+    calendarYear: number;
+    isPartialYear?: boolean;
+    daysRemainingInYear?: number;
+    yearFraction?: number;
     isNonResident: boolean;
     isRetired: boolean;
     // Canadian Portfolios (CAD)
@@ -229,6 +235,10 @@ export const ExpatMilestoneLedger: React.FC<ExpatMilestoneLedgerProps> = ({
       return {
         age: yr.age,
         year: yr.year,
+        calendarYear: yr.calendarYear ?? getCalendarYearForSimYear(yr.year),
+        isPartialYear: yr.isPartialYear,
+        daysRemainingInYear: yr.daysRemainingInYear,
+        yearFraction: yr.yearFraction,
         isNonResident,
         isRetired,
         rrspBalance: yr.rrspBalance,
@@ -279,7 +289,7 @@ export const ExpatMilestoneLedger: React.FC<ExpatMilestoneLedgerProps> = ({
       if (searchTerm) {
         const query = searchTerm.toLowerCase();
         const matchAge = String(row.age).includes(query);
-        const matchYear = String(row.year).includes(query);
+        const matchYear = String(row.calendarYear).includes(query) || String(row.year).includes(query);
         const matchNotes = row.notes.some((n) => n.toLowerCase().includes(query));
         if (!matchAge && !matchYear && !matchNotes) return false;
       }
@@ -406,6 +416,13 @@ export const ExpatMilestoneLedger: React.FC<ExpatMilestoneLedgerProps> = ({
               <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
                 {destinationCountry.flag} {destinationCountry.name}
               </span>
+              <span
+                className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold bg-slate-800 text-slate-300 border border-slate-700"
+                title="Date this expat ledger was generated"
+              >
+                <Calendar className="w-3 h-3 text-slate-400" />
+                Generated {formatLedgerGeneratedDate()}
+              </span>
             </div>
             <p className="text-xs text-slate-300 mt-0.5">
               Canadian portfolios remain in CAD (C$) while spendable cash & living targets convert to {destinationCountry.currencyCode} ({destinationCountry.currencySymbol}) from Age {departureAge}
@@ -468,7 +485,7 @@ export const ExpatMilestoneLedger: React.FC<ExpatMilestoneLedgerProps> = ({
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search age, tax, notes..."
+              placeholder="Search age, year, notes..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="bg-slate-800 border border-slate-700 rounded-lg pl-8 pr-7 py-1 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-cyan-400 w-36 sm:w-44"
@@ -774,6 +791,9 @@ export const ExpatMilestoneLedger: React.FC<ExpatMilestoneLedgerProps> = ({
               <th className="py-2.5 px-3 min-w-[200px] border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
                 Age / Phase / Residency
               </th>
+              <th className="py-2.5 px-2.5 text-center min-w-[64px] border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                Year
+              </th>
               
               {/* Canadian Investments Group (Held in CAD) */}
               <th className="py-2.5 px-3 text-right bg-blue-50/70 dark:bg-blue-500/10 text-blue-900 dark:text-blue-300 border-r border-slate-200 dark:border-slate-700" title="RRSP / RRIF balance in Canadian Dollars">
@@ -830,7 +850,7 @@ export const ExpatMilestoneLedger: React.FC<ExpatMilestoneLedgerProps> = ({
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono text-[11px]">
             {filteredData.length === 0 ? (
               <tr>
-                <td colSpan={15} className="py-8 text-center text-slate-400 font-sans text-xs">
+                <td colSpan={16} className="py-8 text-center text-slate-400 font-sans text-xs">
                   No simulation years match the current search or filter criteria.
                 </td>
               </tr>
@@ -838,7 +858,7 @@ export const ExpatMilestoneLedger: React.FC<ExpatMilestoneLedgerProps> = ({
 
             {paddingTop > 0 && (
               <tr>
-                <td style={{ height: `${paddingTop}px` }} colSpan={15} />
+                <td style={{ height: `${paddingTop}px` }} colSpan={16} />
               </tr>
             )}
 
@@ -873,9 +893,6 @@ export const ExpatMilestoneLedger: React.FC<ExpatMilestoneLedgerProps> = ({
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="font-extrabold text-slate-900 dark:text-slate-100 font-mono text-xs">
                         Age {row.age}
-                      </span>
-                      <span className="text-[10.5px] text-slate-400 font-mono">
-                        ({row.year})
                       </span>
 
                       {/* Residency Badge */}
@@ -913,6 +930,23 @@ export const ExpatMilestoneLedger: React.FC<ExpatMilestoneLedgerProps> = ({
                         </span>
                       )}
                     </div>
+                  </td>
+
+                  {/* 1b. Calendar Year */}
+                  <td
+                    className="py-2.5 px-2.5 text-center border-r border-slate-200/80 dark:border-slate-700/80 font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                    title={
+                      row.isPartialYear
+                        ? `Simulation Year ${row.year} • Prorated for remaining ${row.daysRemainingInYear ?? 0} days of ${row.calendarYear} (${((row.yearFraction ?? 0) * 100).toFixed(1)}% of year)`
+                        : `Simulation Year ${row.year}`
+                    }
+                  >
+                    <div>{row.calendarYear}</div>
+                    {row.isPartialYear && (
+                      <div className="text-[9px] font-sans font-semibold text-amber-600 dark:text-amber-400 leading-tight mt-0.5">
+                        {(row.daysRemainingInYear ?? 0) === 0 ? 'Year-end' : `${row.daysRemainingInYear}d left`}
+                      </div>
+                    )}
                   </td>
 
                   {/* 2. RRSP / RRIF (CAD) */}

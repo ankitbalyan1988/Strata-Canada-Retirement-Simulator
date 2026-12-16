@@ -287,6 +287,72 @@ export function calculateCanadianTax(
   };
 }
 
+/**
+ * Calculates OAS Recovery Tax (Clawback) for a partial or full calendar year by annualizing
+ * stub income before applying the annual CRA clawback threshold, then prorating the result back.
+ */
+export function calculateProratedOasClawback(
+  grossOasStub: number,
+  netTaxableIncomeStub: number,
+  currentYearInflationFactor: number,
+  yearFraction: number = 1,
+  config: TaxYearConfig = DEFAULT_TAX_YEAR_CONFIG
+): number {
+  if (yearFraction <= 0 || grossOasStub <= 0) return 0;
+  if (yearFraction >= 0.999) {
+    return calculateOasClawback(grossOasStub, netTaxableIncomeStub, currentYearInflationFactor, config);
+  }
+  const annualClawback = calculateOasClawback(
+    grossOasStub / yearFraction,
+    netTaxableIncomeStub / yearFraction,
+    currentYearInflationFactor,
+    config
+  );
+  return annualClawback * yearFraction;
+}
+
+/**
+ * Calculates Canadian Federal + Provincial Income Tax for a partial or full calendar year.
+ * For partial years (0 < yearFraction < 1), annualizes stub taxable income so CRA progressive
+ * brackets and Basic Personal Amount withholding rates match actual payroll/installment rates,
+ * then prorates dollar tax amounts back to the stub period.
+ */
+export function calculateProratedCanadianTax(
+  taxableIncomeStub: number,
+  province: CanadianProvince,
+  age: number,
+  eligiblePensionIncomeStub: number = 0,
+  yearFraction: number = 1,
+  config: TaxYearConfig = DEFAULT_TAX_YEAR_CONFIG
+): {
+  federalTax: number;
+  provincialTax: number;
+  totalTax: number;
+  effectiveRate: number;
+  marginalRate: number;
+} {
+  if (yearFraction <= 0 || taxableIncomeStub <= 0) {
+    return { federalTax: 0, provincialTax: 0, totalTax: 0, effectiveRate: 0, marginalRate: 0 };
+  }
+  if (yearFraction >= 0.999) {
+    return calculateCanadianTax(taxableIncomeStub, province, age, eligiblePensionIncomeStub, config);
+  }
+  const annualTax = calculateCanadianTax(
+    taxableIncomeStub / yearFraction,
+    province,
+    age,
+    eligiblePensionIncomeStub / yearFraction,
+    config
+  );
+  return {
+    federalTax: annualTax.federalTax * yearFraction,
+    provincialTax: annualTax.provincialTax * yearFraction,
+    totalTax: annualTax.totalTax * yearFraction,
+    effectiveRate: annualTax.effectiveRate,
+    marginalRate: annualTax.marginalRate
+  };
+}
+
 export {
   calculateAdjustedServiceCanadaCpp,
   calculatePersonCppAnnualBenefit,
