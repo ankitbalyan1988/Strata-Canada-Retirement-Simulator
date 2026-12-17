@@ -1,7 +1,6 @@
 import React from 'react';
 
-export const APP_ICON_SRC =
-  '/assets/aistudio/Gemini_Generated_Image_poxx63poxx63poxx_1bbf4a0e.jpeg';
+export const APP_ICON_SRC = '/assets/strata-icon.webp';
 
 export type AppIconSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 

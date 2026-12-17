@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, startTransition } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useDeferredValue } from 'react';
 import {
   Sliders,
   Zap,
@@ -56,17 +56,19 @@ const WhatIfSensitivityPanelComponent: React.FC<WhatIfSensitivityPanelProps> = (
   const isCollapsed = useSimulationStore((state) => Boolean(state.collapsedSections.whatIfSensitivity));
   const toggleSectionCollapse = useSimulationStore((state) => state.toggleSectionCollapse);
 
-  const handleUpdateDelta = (field: 'returnDelta' | 'appreciationDelta' | 'inflationDelta', value: number) => {
-    startTransition(() => {
+  const handleUpdateDelta = useCallback(
+    (field: 'returnDelta' | 'appreciationDelta' | 'inflationDelta', value: number) => {
       onUpdateDelta(field, value);
-    });
-  };
+    },
+    [onUpdateDelta]
+  );
 
-  const handleApplyPreset = (settings: { returnDelta: number; appreciationDelta: number; inflationDelta: number }) => {
-    startTransition(() => {
+  const handleApplyPreset = useCallback(
+    (settings: { returnDelta: number; appreciationDelta: number; inflationDelta: number }) => {
       onApplyPreset(settings);
-    });
-  };
+    },
+    [onApplyPreset]
+  );
 
   const [isMatrixOpen, setIsMatrixOpen] = useState(false);
   const [matrixDimension, setMatrixDimension] = useState<'inflation' | 'appreciation'>('inflation');
@@ -122,18 +124,30 @@ const WhatIfSensitivityPanelComponent: React.FC<WhatIfSensitivityPanelProps> = (
     }
   }, []);
 
+  // Defer heavy derived multi-scenario calculations while keeping controlled sliders instant
+  const deferredWhatIfResult = useDeferredValue(whatIfResult);
+  const deferredInputs = useDeferredValue(inputs);
+  const deferredSummary = useDeferredValue(summary);
+  const deferredYearlyResults = useDeferredValue(yearlyResults);
+  const deferredMatrixDimension = useDeferredValue(matrixDimension);
+
   const {
     crossoverImpact,
     coastFireImpact,
     retirementCashflow,
     effectiveRates
-  } = whatIfResult;
+  } = deferredWhatIfResult;
 
-  // Memoize sensitivity matrix computation
+  // Memoize sensitivity matrix computation on deferred inputs
   const sensitivityMatrix = useMemo(() => {
     if (!isMatrixOpen) return null;
-    return generateSensitivityMatrix(inputs, matrixDimension, summary, yearlyResults);
-  }, [inputs, matrixDimension, isMatrixOpen, summary, yearlyResults]);
+    return generateSensitivityMatrix(
+      deferredInputs,
+      deferredMatrixDimension,
+      deferredSummary,
+      deferredYearlyResults
+    );
+  }, [deferredInputs, deferredMatrixDimension, isMatrixOpen, deferredSummary, deferredYearlyResults]);
 
   const formatCur = (val: number) => {
     if (Math.abs(val) >= 1000000) return `$${(val / 1000000).toFixed(2)}M`;

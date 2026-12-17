@@ -6,13 +6,11 @@ import { InputTabBar } from './components/Navigation/InputTabBar';
 import { MainDashboardTabContent } from './components/Tabs/MainDashboardTabContent';
 import { LedgerTabContent } from './components/Tabs/LedgerTabContent';
 import { CashFlowTabContent } from './components/Tabs/CashFlowTabContent';
-import { RetirementAccountsTabContent } from './components/Tabs/RetirementAccountsTabContent';
 import { ReadinessCheckTabContent } from './components/Tabs/ReadinessCheckTabContent';
 import { StressTestTabContent } from './components/Tabs/StressTestTabContent';
 import { WhatIfTabContent } from './components/Tabs/WhatIfTabContent';
 import { ToastBanner } from './components/ToastBanner';
 import { ExcelExportOverlay } from './components/ExcelExportOverlay';
-import { ExportPasswordModal } from './components/ExportPasswordModal';
 import { FocusModeHUD } from './components/FocusModeHUD';
 import { ProfileNarrativeInsights } from './components/ProfileNarrativeInsights';
 import { ModuleLoadingFallback } from './components/ModuleLoadingFallback';
@@ -67,6 +65,14 @@ const SimulationHistoryPanel = lazyWithRetry(() =>
 );
 const PdfPreviewModal = lazyWithRetry(() =>
   import('./components/PdfPreviewModal').then((m) => ({ default: m.PdfPreviewModal }))
+);
+const ExportPasswordModal = lazyWithRetry(() =>
+  import('./components/ExportPasswordModal').then((m) => ({ default: m.ExportPasswordModal }))
+);
+const RetirementAccountsTabContent = lazyWithRetry(() =>
+  import('./components/Tabs/RetirementAccountsTabContent').then((m) => ({
+    default: m.RetirementAccountsTabContent
+  }))
 );
 import { useGlobalKeyboardShortcuts } from './hooks/useGlobalKeyboardShortcuts';
 import { useFocusModeNavigation } from './hooks/useFocusModeNavigation';
@@ -139,6 +145,7 @@ export default function App() {
   const isHelpGuideModalOpen = useSimulationStore((state) => state.isHelpGuideModalOpen);
   const isHistoryPanelOpen = useSimulationStore((state) => state.isHistoryPanelOpen);
   const isPdfPreviewOpen = useSimulationStore((state) => Boolean(state.pdfPreview));
+  const hasExportPasswordPrompt = useSimulationStore((state) => Boolean(state.exportPasswordPrompt));
   const theme = useSimulationStore((state) => state.theme);
   const toggleTheme = useSimulationStore((state) => state.toggleTheme);
   const resetToBlankCanvas = useSimulationStore((state) => state.resetToBlankCanvas);
@@ -207,7 +214,17 @@ export default function App() {
               {/* Tab 4: Retirement Accounts (Per-Account Annual Roll-Forward Ledgers & Tie-Out Audit) */}
               {activeDashboardTab === 'accounts' && (
                 <div role="tabpanel" id="dashboard-tabpanel-accounts" aria-labelledby="dashboard-tab-accounts" data-focus-zone="dashboard-content">
-                  <RetirementAccountsTabContent />
+                  <Suspense
+                    fallback={
+                      <ModuleLoadingFallback
+                        moduleName="Retirement Accounts Ledger"
+                        subtitle="Compiling penny-exact per-account roll-forward schedules and cross-ledger tie-out checks..."
+                        themeColor="emerald"
+                      />
+                    }
+                  >
+                    <RetirementAccountsTabContent />
+                  </Suspense>
                 </div>
               )}
 
@@ -336,8 +353,10 @@ export default function App() {
         {/* Global Excel Export Loading Overlay (Chunk loading & workbook processing) */}
         <ExcelExportOverlay />
 
-        {/* Global Document Password Protection Prompt Modal (PDF & Excel exports) */}
-        <ExportPasswordModal />
+        {/* Global Document Password Protection Prompt Modal (Lazy Loaded — mounted only when active) */}
+        <Suspense fallback={null}>
+          {hasExportPasswordPrompt && <ExportPasswordModal />}
+        </Suspense>
 
         {/* Floating Keyboard Focus Mode Navigation HUD */}
         <FocusModeHUD />

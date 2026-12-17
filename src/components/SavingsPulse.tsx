@@ -16,8 +16,20 @@ import {
 } from 'lucide-react';
 import { RetirementInputs, SimulationSummary } from '../types/retirement';
 import { calculateSavingsPulse, SavingsPulseResult } from '../utils/simulator';
+import { DEFAULT_TAX_YEAR_CONFIG } from '../utils/canadianTax';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
+import { AnimatedNumber } from './AnimatedNumber';
+import { KpiFormulaTooltip } from './KpiFormulaTooltip';
+
+const formatCur = (val: number) => `$${Math.round(val).toLocaleString()}`;
+const formatWholePercent = (val: number) => `${Math.round(val)}%`;
+const formatMillionsExact = (val: number) => `$${(val / 1000000).toFixed(2)}M`;
+const formatSignedMonthlyDelta = (val: number) => {
+  const rounded = Math.round(val);
+  if (rounded >= 0) return `+$${Math.abs(rounded).toLocaleString()}`;
+  return `-$${Math.abs(rounded).toLocaleString()}`;
+};
 
 export interface SavingsPulseProps {
   inputs?: RetirementInputs;
@@ -55,12 +67,14 @@ export const SavingsPulse: React.FC<SavingsPulseProps> = (props) => {
     return calculateSavingsPulse(inputs, summary);
   }, [props.pulse, storePulse, inputs, summary]);
 
-  const formatCur = (val: number) => `$${Math.round(val).toLocaleString()}`;
-
   // Progress percentage of current vs required
   const pacingPercentage = pulse.requiredMonthlySavings > 0
     ? Math.min(200, Math.round((pulse.currentMonthlySavings / pulse.requiredMonthlySavings) * 100))
     : 100;
+
+  const provName = DEFAULT_TAX_YEAR_CONFIG.provincial[inputs.province]?.name || 'Ontario';
+  const rrspCapStr = `$${DEFAULT_TAX_YEAR_CONFIG.registeredCaps.rrspMaxRoomBase.toLocaleString()}`;
+  const inflationPct = ((inputs.inflationRate ?? 0.022) * 100).toFixed(1);
 
   const statusConfig = {
     surplus: {
@@ -142,11 +156,31 @@ export const SavingsPulse: React.FC<SavingsPulseProps> = (props) => {
         <div className="flex items-center gap-2.5 self-start sm:self-auto flex-wrap">
           <div className="flex items-center gap-3 bg-slate-100 dark:bg-slate-800/70 px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 text-xs">
             <div className="flex flex-col text-right">
-              <span className="text-[10px] uppercase font-semibold text-slate-500 dark:text-slate-400">Pacing Ratio</span>
+              <span className="text-[10px] uppercase font-semibold text-slate-500 dark:text-slate-400 inline-flex items-center justify-end gap-1">
+                <span>Pacing Ratio</span>
+                <KpiFormulaTooltip
+                  badge="Trajectory Check"
+                  title="Savings Pacing Ratio"
+                  accent={pacingPercentage >= 100 ? 'emerald' : 'rose'}
+                  explanation="Compares your current monthly savings contributions against the exact monthly savings required to keep your retirement plan 100% funded through life expectancy."
+                  formula="Pacing Ratio = min(200%, round((Current Monthly Savings ÷ Required Monthly Savings) × 100))"
+                  liveBreakdown={[
+                    { label: 'Current / mo', value: formatCur(pulse.currentMonthlySavings) },
+                    { label: 'Required / mo', value: formatCur(pulse.requiredMonthlySavings) },
+                    { label: 'Ratio', value: `${pacingPercentage}%` },
+                    { label: 'Horizon', value: `To Age ${inputs.lifeExpectancy}` }
+                  ]}
+                  taxAssumptions={[
+                    'Evaluated using full after-tax simulation runs including progressive federal + provincial taxes and OAS clawback.',
+                    '100% or higher indicates current contributions sustain your full lifestyle through life expectancy without extra savings.'
+                  ]}
+                  citation="Actuarial Binary-Search Pacing Solver"
+                />
+              </span>
               <span className={`font-mono font-bold ${
                 pacingPercentage >= 100 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
               }`}>
-                {pacingPercentage}% of requirement
+                <AnimatedNumber value={pacingPercentage} format={formatWholePercent} /> of requirement
               </span>
             </div>
             <div className="w-8 h-8 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center shadow-2xs">
@@ -178,14 +212,35 @@ export const SavingsPulse: React.FC<SavingsPulseProps> = (props) => {
           {/* Box 1: Current Monthly Savings */}
           <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/80 rounded-xl p-4 flex flex-col justify-between">
             <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-              <span className="font-semibold uppercase tracking-wider text-[10px]">Your Current Savings</span>
+              <span className="font-semibold uppercase tracking-wider text-[10px] inline-flex items-center gap-1">
+                <span>Your Current Savings</span>
+                <KpiFormulaTooltip
+                  badge="Monthly Inflow"
+                  title="Current Monthly Savings Pace"
+                  accent="blue"
+                  explanation="Your combined monthly personal contributions across RRSP, TFSA, FHSA, and Non-Registered accounts plus employer RRSP matching."
+                  formula="Current Monthly = round((RRSP + Employer Match + TFSA + FHSA + Non-Reg) ÷ 12)"
+                  liveBreakdown={[
+                    { label: 'RRSP / mo', value: formatCur(pulse.monthlyBreakdown.rrsp) },
+                    { label: 'TFSA / mo', value: formatCur(pulse.monthlyBreakdown.tfsa) },
+                    { label: 'FHSA / mo', value: formatCur(pulse.monthlyBreakdown.fhsa) },
+                    { label: 'Non-Reg / mo', value: formatCur(pulse.monthlyBreakdown.nonReg) }
+                  ]}
+                  taxAssumptions={[
+                    `RRSP & FHSA monthly contributions reduce taxable income in ${provName}, generating upfront CRA tax relief.`,
+                    'Employer RRSP/DPSP match is included in total wealth velocity and counts against annual CRA RRSP room.',
+                    'TFSA & Non-Registered deposits use after-tax net cash flow.'
+                  ]}
+                  citation="Household Contribution Breakdown"
+                />
+              </span>
               <PiggyBank className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
             </div>
 
             <div className="my-2.5">
               <div className="flex items-baseline gap-1.5">
                 <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-50 font-mono tracking-tight">
-                  {formatCur(pulse.currentMonthlySavings)}
+                  <AnimatedNumber value={pulse.currentMonthlySavings} format={formatCur} />
                 </span>
                 <span className="text-xs text-slate-400 dark:text-slate-500 font-medium">/month</span>
               </div>
@@ -219,14 +274,35 @@ export const SavingsPulse: React.FC<SavingsPulseProps> = (props) => {
           {/* Box 2: Required Monthly Savings */}
           <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/80 rounded-xl p-4 flex flex-col justify-between">
             <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-              <span className="font-semibold uppercase tracking-wider text-[10px]">Target Requirement</span>
+              <span className="font-semibold uppercase tracking-wider text-[10px] inline-flex items-center gap-1">
+                <span>Target Requirement</span>
+                <KpiFormulaTooltip
+                  badge="Actuarial Solver"
+                  title="Minimum Required Monthly Savings"
+                  accent="indigo"
+                  explanation="Computed via an iterative binary-search solver over the full Canadian simulation engine to find the minimum monthly contribution that keeps your ending net worth ≥ $0 through life expectancy."
+                  formula="min S_monthly  subject to:  FullyFunded(S) = true  AND  NetWorth(Age LifeExp) ≥ $0"
+                  liveBreakdown={[
+                    { label: 'Required / mo', value: formatCur(pulse.requiredMonthlySavings) },
+                    { label: 'Required Rate', value: `${pulse.requiredSavingsRate}% gross` },
+                    { label: 'Working Years', value: `${pulse.workingYearsRemaining} yrs` },
+                    { label: 'Target Nest Egg', value: formatMillionsExact(pulse.targetNestEggNeeded) }
+                  ]}
+                  taxAssumptions={[
+                    `Incremental savings above current contributions fill remaining CRA RRSP cap (up to ${rrspCapStr}/yr) first, then overflow to taxable Non-Registered accounts.`,
+                    `Includes full federal + ${provName} income tax brackets, RRIF mandatory draws, CPP/OAS benefits, and ${inflationPct}% CPI indexation.`,
+                    'Auto-surplus cash-flow sweeps are disabled during the solver pass so the requirement reflects true recurring savings.'
+                  ]}
+                  citation="12–16 Iteration Full-Tax Binary Search"
+                />
+              </span>
               <TrendingUp className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
             </div>
 
             <div className="my-2.5">
               <div className="flex items-baseline gap-1.5">
                 <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-50 font-mono tracking-tight">
-                  {formatCur(pulse.requiredMonthlySavings)}
+                  <AnimatedNumber value={pulse.requiredMonthlySavings} format={formatCur} />
                 </span>
                 <span className="text-xs text-slate-400 dark:text-slate-500 font-medium">/month</span>
               </div>
@@ -249,8 +325,34 @@ export const SavingsPulse: React.FC<SavingsPulseProps> = (props) => {
               : 'bg-rose-50/40 dark:bg-rose-500/10 border-rose-200/80 dark:border-rose-500/20'
           }`}>
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400">
-                {pulse.monthlyGap <= 0 ? 'Monthly Surplus Buffer' : 'Monthly Savings Gap'}
+              <span className="font-semibold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400 inline-flex items-center gap-1">
+                <span>{pulse.monthlyGap <= 0 ? 'Monthly Surplus Buffer' : 'Monthly Savings Gap'}</span>
+                <KpiFormulaTooltip
+                  badge={pulse.monthlyGap <= 0 ? 'Safety Buffer' : 'Funding Shortfall'}
+                  title={pulse.monthlyGap <= 0 ? 'Monthly Surplus Savings Buffer' : 'Monthly Retirement Savings Gap'}
+                  accent={pulse.monthlyGap <= 0 ? 'emerald' : 'rose'}
+                  explanation={
+                    pulse.monthlyGap <= 0
+                      ? 'Extra monthly savings cushion above the minimum required to fund your target retirement through life expectancy.'
+                      : 'Additional monthly savings needed during your remaining career to eliminate projected retirement shortfalls.'
+                  }
+                  formula="Monthly Delta = Current Monthly Savings − Required Monthly Savings  |  RRSP Refund ≈ Gap × Marginal Tax Rate"
+                  liveBreakdown={[
+                    { label: 'Current / mo', value: formatCur(pulse.currentMonthlySavings) },
+                    { label: 'Required / mo', value: formatCur(pulse.requiredMonthlySavings) },
+                    { label: pulse.monthlyGap <= 0 ? 'Surplus Buffer' : 'Monthly Gap', value: formatSignedMonthlyDelta(-pulse.monthlyGap) },
+                    {
+                      label: pulse.monthlyGap > 0 ? 'Est. RRSP Refund' : 'Needed Nest Egg',
+                      value: pulse.monthlyGap > 0 ? `~${formatCur(pulse.rrspTaxSavingsMonthly)}/mo` : formatMillionsExact(pulse.targetNestEggNeeded)
+                    }
+                  ]}
+                  taxAssumptions={[
+                    `When bridging a gap via RRSP, your CRA tax refund equals the contribution multiplied by your combined federal + ${provName} marginal rate.`,
+                    `Out-of-pocket net cost for RRSP contributions is roughly Gap − CRA Refund (~${formatCur(Math.max(0, pulse.monthlyGap - pulse.rrspTaxSavingsMonthly))}/mo).`,
+                    'Surplus buffers provide resilience against market drawdowns, higher inflation, or earlier retirement.'
+                  ]}
+                  citation={`CRA Marginal Tax Deduction • ${provName}`}
+                />
               </span>
               {pulse.monthlyGap <= 0 ? (
                 <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
@@ -264,9 +366,7 @@ export const SavingsPulse: React.FC<SavingsPulseProps> = (props) => {
                 <span className={`text-2xl sm:text-3xl font-black font-mono tracking-tight ${
                   pulse.monthlyGap <= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
                 }`}>
-                  {pulse.monthlyGap <= 0
-                    ? `+${formatCur(Math.abs(pulse.monthlyGap))}`
-                    : `-${formatCur(pulse.monthlyGap)}`}
+                  <AnimatedNumber value={-pulse.monthlyGap} format={formatSignedMonthlyDelta} />
                 </span>
                 <span className="text-xs text-slate-400 dark:text-slate-500 font-medium">/month</span>
               </div>
@@ -287,14 +387,14 @@ export const SavingsPulse: React.FC<SavingsPulseProps> = (props) => {
                     RRSP CRA Tax Refund:
                   </span>
                   <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                    ~{formatCur(pulse.rrspTaxSavingsMonthly)}/mo
+                    ~<AnimatedNumber value={pulse.rrspTaxSavingsMonthly} format={formatCur} />/mo
                   </span>
                 </div>
               ) : (
                 <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
                   <span>Target Nest Egg at {inputs.retirementAge}:</span>
                   <span className="font-mono font-bold text-slate-900 dark:text-slate-50">
-                    ${(pulse.targetNestEggNeeded / 1000000).toFixed(2)}M
+                    <AnimatedNumber value={pulse.targetNestEggNeeded} format={formatMillionsExact} />
                   </span>
                 </div>
               )}
@@ -309,11 +409,11 @@ export const SavingsPulse: React.FC<SavingsPulseProps> = (props) => {
             <span className="flex items-center gap-1.5">
               <span>Goal Pacing Tracker:</span>
               <span className={`font-mono font-semibold ${statusConfig.textColor}`}>
-                {formatCur(pulse.currentMonthlySavings)} of {formatCur(pulse.requiredMonthlySavings)}/mo
+                <AnimatedNumber value={pulse.currentMonthlySavings} format={formatCur} /> of <AnimatedNumber value={pulse.requiredMonthlySavings} format={formatCur} />/mo
               </span>
             </span>
             <span className="font-mono text-slate-400 dark:text-slate-500">
-              {pacingPercentage}%
+              <AnimatedNumber value={pacingPercentage} format={formatWholePercent} />
             </span>
           </div>
 

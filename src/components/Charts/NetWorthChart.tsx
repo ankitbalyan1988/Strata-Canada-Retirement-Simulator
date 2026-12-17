@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useDeferredValue } from 'react';
 import { YearSimulationResult } from '../../types/retirement';
 import { 
   Layers, 
@@ -65,11 +65,22 @@ const NetWorthChartComponent: React.FC<NetWorthChartProps> = ({
   const setWhatIfSettings = useSimulationStore((state) => state.setWhatIfSettings);
   const resetWhatIfSettings = useSimulationStore((state) => state.resetWhatIfSettings);
 
+  // Defer What-If overlay recalculations so slider thumbs remain instant
+  const deferredInputs = useDeferredValue(inputs);
+  const deferredWhatIfSettings = useDeferredValue(whatIfSettings);
+  const deferredSummary = useDeferredValue(summary);
+  const deferredYearlyResults = useDeferredValue(yearlyResults);
+
   // Memoized What-If Simulation Result
   const whatIfResult = useMemo(() => {
-    if (!whatIfSettings.isActive) return null;
-    return calculateWhatIfSimulation(inputs, whatIfSettings, summary, yearlyResults);
-  }, [inputs, whatIfSettings, summary, yearlyResults]);
+    if (!deferredWhatIfSettings.isActive) return null;
+    return calculateWhatIfSimulation(
+      deferredInputs,
+      deferredWhatIfSettings,
+      deferredSummary,
+      deferredYearlyResults
+    );
+  }, [deferredInputs, deferredWhatIfSettings, deferredSummary, deferredYearlyResults]);
 
   const whatIfYearlyResults = whatIfResult?.yearlyResults;
 

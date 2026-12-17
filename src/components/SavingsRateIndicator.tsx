@@ -14,7 +14,14 @@ import {
 import { useSimulationStore } from '../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { calculateEmployerRrspMatch } from '../utils/employerMatch';
+import { DEFAULT_TAX_YEAR_CONFIG } from '../utils/canadianTax';
 import { SectionCollapseButton } from './SectionCollapseButton';
+import { AnimatedNumber } from './AnimatedNumber';
+import { KpiFormulaTooltip } from './KpiFormulaTooltip';
+
+const formatCur = (val: number) => `$${Math.round(val).toLocaleString()}`;
+const formatOneDecimalPercent = (val: number) => `${val.toFixed(1)}%`;
+const formatWholePercent = (val: number) => `${Math.round(val)}%`;
 
 interface BenchmarkTier {
   id: 'below' | 'starter' | 'standard' | 'accelerated';
@@ -73,7 +80,8 @@ export const SavingsRateIndicator: React.FC = React.memo(() => {
     spouseNonRegAnnual,
     spouseEmployerMatch,
     hasExistingPortfolio,
-    targetRetirementSpendingToday
+    targetRetirementSpendingToday,
+    province
   } = useSimulationStore(
     useShallow((state) => {
       const inp = state.inputs;
@@ -102,7 +110,8 @@ export const SavingsRateIndicator: React.FC = React.memo(() => {
         spouseNonRegAnnual: sp?.nonRegAnnualContribution || 0,
         spouseEmployerMatch: sp?.employerMatch,
         hasExistingPortfolio: totalPortfolio > 0,
-        targetRetirementSpendingToday: inp.targetRetirementSpendingToday || 0
+        targetRetirementSpendingToday: inp.targetRetirementSpendingToday || 0,
+        province: inp.province
       };
     })
   );
@@ -265,8 +274,6 @@ export const SavingsRateIndicator: React.FC = React.memo(() => {
         statusLabel: 'Savings Gap Warning'
       };
 
-  const formatCur = (val: number) => `$${Math.round(val).toLocaleString()}`;
-
   return (
     <section
       aria-label="Canadian Retirement Savings Rate Benchmark"
@@ -306,25 +313,67 @@ export const SavingsRateIndicator: React.FC = React.memo(() => {
         <div className="flex items-center gap-3 self-start lg:self-auto flex-wrap">
           <div className="flex items-center gap-5 bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/70 rounded-xl px-4 py-2.5">
             <div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
-                Current Rate
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                <span>Current Rate</span>
+                <KpiFormulaTooltip
+                  badge="Gross Savings Ratio"
+                  title="Household Gross Savings Rate"
+                  accent="emerald"
+                  explanation="Percentage of total gross pre-tax household employment income directed annually into retirement and investment accounts, including employer RRSP matching."
+                  formula="Savings Rate (%) = ((Personal RRSP + TFSA + FHSA + Non-Reg + Employer Match) ÷ Gross Household Income) × 100"
+                  liveBreakdown={[
+                    { label: 'Personal Savings', value: `${formatCur(metrics.personalSavings)}/yr` },
+                    { label: 'Employer Match', value: `${formatCur(metrics.totalEmployerMatch)}/yr` },
+                    { label: 'Gross Income', value: `${formatCur(metrics.totalHouseholdIncome)}/yr` },
+                    { label: 'Personal Rate', value: `${metrics.personalRate.toFixed(1)}%` }
+                  ]}
+                  taxAssumptions={[
+                    'Evaluated on gross pre-tax earnings to align with CRA’s 18% RRSP statutory benchmark and FP Canada standards.',
+                    `RRSP & FHSA savings reduce ${DEFAULT_TAX_YEAR_CONFIG.provincial[province]?.name || 'provincial'} taxable income immediately, lowering real out-of-pocket cost.`,
+                    'TFSA & Non-Registered contributions are funded after tax, so each dollar saved represents a higher pre-tax equivalent.',
+                    'Mandatory CPP/CPP2 payroll deductions (5.95% up to YMPE + 4.00% CPP2) are excluded from this discretionary rate.'
+                  ]}
+                  citation="FP Canada Guideline • Gross Income Basis"
+                />
               </span>
               <div className={`text-2xl sm:text-3xl font-extrabold font-mono tracking-tight ${statusTone.rateText}`}>
-                {metrics.isBlankCanvas ? '0.0%' : `${metrics.savingsRate.toFixed(1)}%`}
+                <AnimatedNumber
+                  value={metrics.isBlankCanvas ? 0 : metrics.savingsRate}
+                  format={formatOneDecimalPercent}
+                />
               </div>
             </div>
 
             <div className="h-9 w-px bg-slate-200 dark:bg-slate-700" />
 
             <div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
-                CA Guideline Target
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                <span>CA Guideline Target</span>
+                <KpiFormulaTooltip
+                  badge="Age-Adjusted Benchmark"
+                  title="Personalized Canadian Savings Guideline"
+                  accent="blue"
+                  explanation="Dynamic Canadian retirement savings target scaled by your current age and desired retirement horizon alongside projected CPP and OAS coverage."
+                  formula="Target = 25% (Retire ≤55) | 20% (Retire ≤60 or Age ≥45) | 18% (Age ≥38, CRA RRSP cap) | 15% (Baseline)"
+                  liveBreakdown={[
+                    { label: 'Current → Retire', value: `Age ${currentAge} → ${retirementAge}` },
+                    { label: 'Target Rate', value: `${metrics.recommendedRate}% of gross` },
+                    { label: 'Target $/yr', value: `${formatCur(metrics.recommendedAnnualDollars)}/yr` },
+                    { label: 'Annual Delta', value: `${metrics.annualDelta >= 0 ? '+' : '-'}${formatCur(Math.abs(metrics.annualDelta))}/yr` }
+                  ]}
+                  taxAssumptions={[
+                    '15% baseline assumes CPP (up to $17,196/yr at 65) and OAS ($8,731/yr at 65) cover core baseline retirement needs.',
+                    `18% tier aligns with CRA’s statutory RRSP contribution limit (18% of earned income up to $${DEFAULT_TAX_YEAR_CONFIG.registeredCaps.rrspMaxRoomBase.toLocaleString()}).`,
+                    'Early-retirement tiers (20%–25%) account for extra bridge years before CPP (earliest 60) and OAS (earliest 65) start.'
+                  ]}
+                  citation="FP Canada • CRA 18% RRSP Standard"
+                />
               </span>
               <div className="text-lg sm:text-xl font-bold font-mono text-slate-800 dark:text-slate-100 flex items-baseline gap-1.5">
-                <span>{metrics.recommendedRate}%</span>
+                <AnimatedNumber value={metrics.recommendedRate} format={formatWholePercent} />
                 {metrics.totalHouseholdIncome > 0 && (
                   <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
-                    ({formatCur(metrics.recommendedAnnualDollars)}/yr)
+                    (<AnimatedNumber value={metrics.recommendedAnnualDollars} format={formatCur} />/yr)
                   </span>
                 )}
               </div>
@@ -437,11 +486,11 @@ export const SavingsRateIndicator: React.FC = React.memo(() => {
             <PiggyBank className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
             <span>Personal Savings:</span>
             <strong className="font-mono text-slate-900 dark:text-slate-100">
-              {formatCur(metrics.personalSavings)}/yr
+              <AnimatedNumber value={metrics.personalSavings} format={formatCur} />/yr
             </strong>
             {metrics.totalHouseholdIncome > 0 && (
               <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500">
-                ({metrics.personalRate.toFixed(1)}%)
+                (<AnimatedNumber value={metrics.personalRate} format={formatOneDecimalPercent} />)
               </span>
             )}
           </div>
@@ -451,7 +500,7 @@ export const SavingsRateIndicator: React.FC = React.memo(() => {
               <Building2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
               <span>Employer Match:</span>
               <strong className="font-mono text-blue-600 dark:text-blue-400">
-                +{formatCur(metrics.totalEmployerMatch)}/yr
+                +<AnimatedNumber value={metrics.totalEmployerMatch} format={formatCur} />/yr
               </strong>
             </div>
           )}
@@ -460,7 +509,7 @@ export const SavingsRateIndicator: React.FC = React.memo(() => {
             <TrendingUp className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
             <span>Gross Household Income:</span>
             <strong className="font-mono text-slate-900 dark:text-slate-100">
-              {formatCur(metrics.totalHouseholdIncome)}/yr
+              <AnimatedNumber value={metrics.totalHouseholdIncome} format={formatCur} />/yr
             </strong>
           </div>
         </div>

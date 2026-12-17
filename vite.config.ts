@@ -56,6 +56,21 @@ export default defineConfig(() => {
               // Dynamically imported heavy libraries kept in dedicated on-demand chunks.
               // Omitting a catch-all 'vendor' chunk ensures their transitive dependencies
               // (jszip, pako, fflate, fast-csv, canvg, html2canvas, etc.) stay out of the initial load.
+              if (
+                normalizedId.includes('node_modules/recharts/') ||
+                normalizedId.includes('node_modules/d3-') ||
+                normalizedId.includes('node_modules/victory-vendor/') ||
+                normalizedId.includes('node_modules/internmap/') ||
+                normalizedId.includes('node_modules/decimal.js-light/') ||
+                normalizedId.includes('node_modules/@reduxjs/toolkit/') ||
+                normalizedId.includes('node_modules/react-redux/') ||
+                normalizedId.includes('node_modules/reselect/') ||
+                normalizedId.includes('node_modules/immer/') ||
+                normalizedId.includes('node_modules/es-toolkit/') ||
+                normalizedId.includes('node_modules/eventemitter3/')
+              ) {
+                return 'vendor-recharts';
+              }
               if (normalizedId.includes('node_modules/exceljs/')) {
                 return 'vendor-excel';
               }

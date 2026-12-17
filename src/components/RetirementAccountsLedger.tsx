@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import {
   AccountAnnualRollforward,
   RetirementInputs,
@@ -7,6 +7,7 @@ import {
 import { useSimulationStore } from '../store/useSimulationStore';
 import { SectionCollapseButton } from './SectionCollapseButton';
 import { runWithExcelExportOverlay } from '../utils/excelExportRunner';
+import { dynamicImportWithRetry } from '../utils/dynamicImportWithRetry';
 import type { AccountExportDescriptor } from '../utils/accountsExcelExport';
 import { formatLedgerGeneratedDate, getCalendarYearForSimYear } from '../utils/dateOfBirth';
 import {
@@ -34,14 +35,20 @@ import {
 type OwnerScope = 'combined' | 'primary' | 'spouse';
 type RowFilterMode = 'all' | 'working' | 'retirement' | 'activity';
 
+const SEARCH_DEBOUNCE_MS = 140;
+
 interface AccountScheduleEntry {
   age: number;
+  ageStr: string;
   year: number;
+  yearStr: string;
   calendarYear: number;
+  calendarYearStr: string;
   isPartialYear?: boolean;
   daysRemainingInYear?: number;
   yearFraction?: number;
   isRetired: boolean;
+  phaseLower: 'retirement' | 'working';
   isRrifActive: boolean;
   isRetirementRow: boolean;
   isEarlyDepletionYear: boolean;
@@ -181,7 +188,6 @@ function buildDefinitionFromRows(
   retirementAge: number,
   extractor: (yr: YearSimulationResult) => AccountAnnualRollforward
 ): AccountLedgerDefinition {
-  const baseCalendarYear = new Date().getFullYear();
   let hasAnyTransfers = false;
   let totalContributions = 0;
   let totalEmployerMatch = 0;
@@ -193,7 +199,7 @@ function buildDefinitionFromRows(
   let totalInterestEarned = 0;
   let maxRowVariance = 0;
 
-  const entries: AccountScheduleEntry[] = yearlyResults.map((yr, idx) => {
+  const entries: AccountScheduleEntry[] = yearlyResults.map((yr) => {
     const roll = extractor(yr) || ZERO_ROLL;
     const expectedClose =
       roll.startingBalance +
@@ -226,14 +232,20 @@ function buildDefinitionFromRows(
     if ((roll.bufferDraw || 0) >= 0.01) tags.push(yr.isRetired ? 'retirement buffer' : 'early buffer');
     if (config.isRrsp && yr.age >= 72 && roll.withdrawals >= 0.01) tags.push('rrif');
 
+    const calendarYear = yr.calendarYear ?? getCalendarYearForSimYear(yr.year);
+
     return {
       age: yr.age,
+      ageStr: String(yr.age),
       year: yr.year,
-      calendarYear: yr.calendarYear ?? getCalendarYearForSimYear(yr.year),
+      yearStr: String(yr.year),
+      calendarYear,
+      calendarYearStr: String(calendarYear),
       isPartialYear: yr.isPartialYear,
       daysRemainingInYear: yr.daysRemainingInYear,
       yearFraction: yr.yearFraction,
       isRetired: yr.isRetired,
+      phaseLower: yr.isRetired ? 'retirement' : 'working',
       isRrifActive: Boolean(config.isRrsp && yr.age >= 72),
       isRetirementRow: yr.age === retirementAge,
       isEarlyDepletionYear: Boolean(yr.isEarlyDepletionYear),
@@ -269,22 +281,308 @@ function buildDefinitionFromRows(
   };
 }
 
+interface RetirementAccountLedgerRowProps {
+  entry: AccountScheduleEntry;
+  rowIndex: number;
+  accountId: string;
+  hasAnyTransfers: boolean;
+  plannedContributionRef: number;
+  showCents: boolean;
+  isHovered: boolean;
+  onMouseEnterAge: (age: number) => void;
+  onMouseLeaveAge: () => void;
+}
+
+const RetirementAccountLedgerRow: React.FC<RetirementAccountLedgerRowProps> = React.memo(
+  ({
+    entry,
+    rowIndex,
+    accountId,
+    hasAnyTransfers,
+    plannedContributionRef,
+    showCents,
+    isHovered,
+    onMouseEnterAge,
+    onMouseLeaveAge
+  }) => {
+    const handleMouseEnter = useCallback(() => {
+      onMouseEnterAge(entry.age);
+    }, [onMouseEnterAge, entry.age]);
+
+    const { roll } = entry;
+    const hasBufferDraw = (roll.bufferDraw || 0) >= 0.01;
+    const hasHousingDraw = (roll.housingDraw || 0) >= 0.01;
+    const hasMeltdownDraw = (roll.meltdownDraw || 0) >= 0.01;
+    const hasFhsaOut = (roll.fhsaRolloverOut || 0) >= 0.01;
+    const hasMatch = (roll.employerMatch || 0) >= 0.01;
+    const hasSurplusIn = (roll.retirementSurplusIn || 0) >= 0.01;
+    const hasFhsaIn = (roll.fhsaRolloverIn || 0) >= 0.01;
+    const hasHomeSaleIn = (roll.homeSaleIn || 0) >= 0.01;
+    const hasMeltdownIn = (roll.meltdownReinvestIn || 0) >= 0.01;
+    const isContribPaused =
+      !entry.isRetired &&
+      plannedContributionRef > 0 &&
+      roll.contributions < 0.01 &&
+      (entry.isEarlyDepletionYear || entry.hasUnfundedShortfall);
+    const rowOk = entry.variance < 0.005;
+
+    return (
+      <tr
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={onMouseLeaveAge}
+        className={`transition-colors ${
+          entry.isRetirementRow
+            ? 'bg-amber-50/75 dark:bg-amber-950/35 border-y-2 border-amber-300/80 dark:border-amber-600/60'
+            : hasBufferDraw && !entry.isRetired
+            ? 'bg-amber-50/40 dark:bg-amber-950/20'
+            : isHovered
+            ? 'bg-slate-100/80 dark:bg-slate-800/70'
+            : rowIndex % 2 === 0
+            ? 'bg-white dark:bg-slate-900'
+            : 'bg-slate-50/45 dark:bg-slate-900/60'
+        }`}
+      >
+        {/* Age */}
+        <td className="py-2 px-3 text-center font-bold text-slate-900 dark:text-white whitespace-nowrap">
+          <div className="inline-flex items-center justify-center gap-1">
+            <span>{entry.age}</span>
+            {entry.isRetirementRow && (
+              <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-500 text-white">
+                RETIRE
+              </span>
+            )}
+            {accountId === 'rrsp' && entry.age === 72 && (
+              <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-indigo-600 text-white">
+                RRIF
+              </span>
+            )}
+          </div>
+        </td>
+
+        {/* Year (Actual Calendar Year) */}
+        <td
+          className="py-2 px-2.5 text-center font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap"
+          title={
+            entry.isPartialYear
+              ? `Simulation Year ${entry.year} • Prorated for remaining ${entry.daysRemainingInYear ?? 0} days of ${entry.calendarYear} (${((entry.yearFraction ?? 0) * 100).toFixed(1)}% of year)`
+              : `Simulation Year ${entry.year}`
+          }
+        >
+          <div>{entry.calendarYear}</div>
+          {entry.isPartialYear && (
+            <div className="text-[9px] font-sans font-semibold text-amber-600 dark:text-amber-400 leading-tight mt-0.5">
+              {(entry.daysRemainingInYear ?? 0) === 0 ? 'Year-end' : `${entry.daysRemainingInYear}d left`}
+            </div>
+          )}
+        </td>
+
+        {/* Phase */}
+        <td className="py-2 px-3 text-center border-r border-slate-100 dark:border-slate-800 whitespace-nowrap">
+          <span
+            className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+              entry.isRrifActive
+                ? 'bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200/60 dark:border-violet-800/60'
+                : entry.isRetired
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/60'
+                : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400 border border-indigo-200/60 dark:border-indigo-800/60'
+            }`}
+          >
+            {entry.isRrifActive
+              ? 'RRIF'
+              : entry.isRetired
+              ? 'Retirement'
+              : 'Working'}
+          </span>
+        </td>
+
+        {/* Starting Balance */}
+        <td className="py-2 px-3 text-right font-medium text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
+          {formatCurrency(roll.startingBalance, showCents, false)}
+        </td>
+
+        {/* Contributions */}
+        <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
+          {roll.contributions >= 0.005 ? (
+            <div className="flex flex-col items-end">
+              <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                +{formatCurrency(roll.contributions, showCents, false)}
+              </span>
+              {hasMatch && (
+                <span
+                  title={`Includes ${formatCurrency(roll.employerMatch || 0, true, false)} employer RRSP match`}
+                  className="text-[9px] font-semibold text-indigo-600 dark:text-indigo-400"
+                >
+                  incl. {formatCurrency(roll.employerMatch || 0, showCents, false)} match
+                </span>
+              )}
+              {hasSurplusIn && (
+                <span className="text-[9px] font-semibold text-teal-600 dark:text-teal-400">
+                  Surplus Reinv.
+                </span>
+              )}
+            </div>
+          ) : isContribPaused ? (
+            <span
+              title="Contributions paused automatically due to household cash flow deficit"
+              className="inline-block text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200/70 dark:border-rose-800/60"
+            >
+              Paused
+            </span>
+          ) : (
+            <span className="text-slate-300 dark:text-slate-600">-</span>
+          )}
+        </td>
+
+        {/* Transfers / Events (dynamic) */}
+        {hasAnyTransfers && (
+          <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
+            {roll.transfersIn >= 0.005 ? (
+              <div className="flex flex-col items-end">
+                <span className="font-semibold text-sky-700 dark:text-sky-400">
+                  +{formatCurrency(roll.transfersIn, showCents, false)}
+                </span>
+                <div className="flex flex-wrap justify-end gap-1">
+                  {hasFhsaIn && (
+                    <span className="text-[9px] font-semibold text-sky-600 dark:text-sky-400">
+                      FHSA Rollover
+                    </span>
+                  )}
+                  {hasHomeSaleIn && (
+                    <span className="text-[9px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      Home Sale
+                    </span>
+                  )}
+                  {hasMeltdownIn && (
+                    <span className="text-[9px] font-semibold text-violet-600 dark:text-violet-400">
+                      Meltdown Reinv.
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <span className="text-slate-300 dark:text-slate-600">-</span>
+            )}
+          </td>
+        )}
+
+        {/* Withdrawals */}
+        <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
+          {roll.withdrawals >= 0.005 ? (
+            <div className="flex flex-col items-end">
+              <span className="font-semibold text-amber-700 dark:text-amber-400">
+                -{formatCurrency(roll.withdrawals, showCents, false)}
+              </span>
+              <div className="flex flex-wrap justify-end gap-1 mt-0.5">
+                {hasBufferDraw && (
+                  <span
+                    title={`Cashflow deficit buffer draw: ${formatCurrency(roll.bufferDraw || 0, true, false)}`}
+                    className="text-[9px] font-bold uppercase px-1 rounded bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300"
+                  >
+                    {entry.isRetired ? 'Ret. Buffer' : 'Early Buffer'}
+                  </span>
+                )}
+                {hasMeltdownDraw && (
+                  <span className="text-[9px] font-bold uppercase px-1 rounded bg-violet-100 dark:bg-violet-900/60 text-violet-700 dark:text-violet-300">
+                    Meltdown
+                  </span>
+                )}
+                {hasHousingDraw && (
+                  <span className="text-[9px] font-bold uppercase px-1 rounded bg-sky-100 dark:bg-sky-900/60 text-sky-700 dark:text-sky-300">
+                    Home Purchase
+                  </span>
+                )}
+                {hasFhsaOut && (
+                  <span className="text-[9px] font-bold uppercase px-1 rounded bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300">
+                    To RRSP
+                  </span>
+                )}
+              </div>
+            </div>
+          ) : (
+            <span className="text-slate-300 dark:text-slate-600">-</span>
+          )}
+        </td>
+
+        {/* Interest Earned */}
+        <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
+          {Math.abs(roll.interestEarned) >= 0.005 ? (
+            <span
+              className={`font-semibold ${
+                roll.interestEarned > 0
+                  ? 'text-teal-700 dark:text-teal-400'
+                  : 'text-rose-600 dark:text-rose-400'
+              }`}
+            >
+              {roll.interestEarned > 0 ? '+' : ''}
+              {formatCurrency(roll.interestEarned, showCents, false)}
+            </span>
+          ) : (
+            <span className="text-slate-300 dark:text-slate-600">-</span>
+          )}
+        </td>
+
+        {/* Closing Balance */}
+        <td className="py-2 px-3 text-right font-bold tabular-nums whitespace-nowrap border-l border-slate-100 dark:border-slate-800 text-slate-900 dark:text-white">
+          {formatCurrency(roll.closingBalance, showCents, false)}
+        </td>
+
+        {/* Tie-Out Check */}
+        <td className="py-2 px-2.5 text-center whitespace-nowrap">
+          {rowOk ? (
+            <span
+              title={`Verified: ${formatCurrency(roll.startingBalance, true, false)} + ${formatCurrency(roll.contributions, true, false)}${
+                roll.transfersIn >= 0.005
+                  ? ` + ${formatCurrency(roll.transfersIn, true, false)}`
+                  : ''
+              } − ${formatCurrency(roll.withdrawals, true, false)} + ${formatCurrency(roll.interestEarned, true, false)} = ${formatCurrency(roll.closingBalance, true, false)} (Variance: $0.00)`}
+              className="inline-flex items-center justify-center text-emerald-600 dark:text-emerald-400"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+            </span>
+          ) : (
+            <span
+              title={`Variance detected: ${formatCurrency(entry.variance, true, false)}`}
+              className="inline-flex items-center justify-center text-rose-500"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+            </span>
+          )}
+        </td>
+      </tr>
+    );
+  }
+);
+
+RetirementAccountLedgerRow.displayName = 'RetirementAccountLedgerRow';
+
 interface SingleAccountLedgerCardProps {
   account: AccountLedgerDefinition;
   showCents: boolean;
   highlightedAge: number | null;
+  generatedDateLabel: string;
   onHoverAge: (age: number | null) => void;
 }
 
 const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.memo(
-  ({ account, showCents, highlightedAge, onHoverAge }) => {
+  ({ account, showCents, highlightedAge, generatedDateLabel, onHoverAge }) => {
     const isCollapsed = useSimulationStore(
       (state) => Boolean(state.collapsedSections[account.sectionKey])
     );
     const toggleSectionCollapse = useSimulationStore((state) => state.toggleSectionCollapse);
     const [filterMode, setFilterMode] = useState<RowFilterMode>('all');
-    const [searchQuery, setSearchQuery] = useState('');
+    const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
+    const [hasSearchText, setHasSearchText] = useState(false);
     const [isFullscreen, setIsFullscreen] = useState(false);
+    const searchInputRef = useRef<HTMLInputElement>(null);
+    const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+      return () => {
+        if (searchDebounceRef.current) {
+          clearTimeout(searchDebounceRef.current);
+        }
+      };
+    }, []);
 
     useEffect(() => {
       if (!isFullscreen) return;
@@ -300,30 +598,96 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
       };
     }, [isFullscreen]);
 
+    const handleSearchChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+      const val = e.target.value;
+      setHasSearchText((prev) => (prev === Boolean(val) ? prev : Boolean(val)));
+      if (searchDebounceRef.current) {
+        clearTimeout(searchDebounceRef.current);
+      }
+      if (!val) {
+        setDebouncedSearchTerm('');
+        return;
+      }
+      searchDebounceRef.current = setTimeout(() => {
+        setDebouncedSearchTerm(val);
+      }, SEARCH_DEBOUNCE_MS);
+    }, []);
+
+    const clearSearch = useCallback(() => {
+      if (searchDebounceRef.current) {
+        clearTimeout(searchDebounceRef.current);
+      }
+      if (searchInputRef.current) {
+        searchInputRef.current.value = '';
+      }
+      setHasSearchText(false);
+      setDebouncedSearchTerm('');
+    }, []);
+
+    const handleRowMouseEnter = useCallback(
+      (age: number) => {
+        onHoverAge(age);
+      },
+      [onHoverAge]
+    );
+
+    const handleRowMouseLeave = useCallback(() => {
+      onHoverAge(null);
+    }, [onHoverAge]);
+
+    const handleToggleFullscreen = useCallback(() => {
+      setIsFullscreen((prev) => !prev);
+    }, []);
+
+    const handleToggleCollapse = useCallback(() => {
+      toggleSectionCollapse(account.sectionKey);
+    }, [toggleSectionCollapse, account.sectionKey]);
+
     const styles = ACCENT_STYLES[account.accent];
 
-    const workingCount = useMemo(
-      () => account.entries.filter((e) => !e.isRetired).length,
-      [account.entries]
+    // Single-pass filter counts
+    const { workingCount, retirementCount, activityCount } = useMemo(() => {
+      let working = 0;
+      let retirement = 0;
+      let activity = 0;
+      for (const e of account.entries) {
+        if (e.isRetired) {
+          retirement += 1;
+        } else {
+          working += 1;
+        }
+        if (
+          e.roll.withdrawals >= 0.01 ||
+          e.roll.transfersIn >= 0.01 ||
+          e.eventTags.length > 0 ||
+          e.isRetirementRow
+        ) {
+          activity += 1;
+        }
+      }
+      return { workingCount: working, retirementCount: retirement, activityCount: activity };
+    }, [account.entries]);
+
+    const filterTabs = useMemo<Array<{ id: RowFilterMode; label: string }>>(
+      () => [
+        { id: 'all', label: `All Years (${account.entries.length})` },
+        { id: 'working', label: `Working (${workingCount})` },
+        { id: 'retirement', label: `Retirement (${retirementCount})` },
+        { id: 'activity', label: `Draws & Events (${activityCount})` }
+      ],
+      [account.entries.length, workingCount, retirementCount, activityCount]
     );
-    const retirementCount = useMemo(
-      () => account.entries.filter((e) => e.isRetired).length,
-      [account.entries]
-    );
-    const activityCount = useMemo(
-      () =>
-        account.entries.filter(
-          (e) =>
-            e.roll.withdrawals >= 0.01 ||
-            e.roll.transfersIn >= 0.01 ||
-            e.eventTags.length > 0 ||
-            e.isRetirementRow
-        ).length,
-      [account.entries]
+
+    // Pre-normalized search query computed strictly outside .filter()
+    const normalizedSearchQuery = useMemo(
+      () => debouncedSearchTerm.trim().toLowerCase(),
+      [debouncedSearchTerm]
     );
 
     const filteredEntries = useMemo(() => {
-      const q = searchQuery.trim().toLowerCase();
+      if (filterMode === 'all' && !normalizedSearchQuery) {
+        return account.entries;
+      }
       return account.entries.filter((entry) => {
         if (filterMode === 'working' && entry.isRetired) return false;
         if (filterMode === 'retirement' && !entry.isRetired) return false;
@@ -336,27 +700,58 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
         ) {
           return false;
         }
-        if (!q) return true;
+        if (!normalizedSearchQuery) return true;
         return (
-          String(entry.age).includes(q) ||
-          String(entry.year).includes(q) ||
-          String(entry.calendarYear).includes(q) ||
-          (entry.isRetired ? 'retirement' : 'working').includes(q) ||
-          (entry.isRrifActive && 'rrif'.includes(q)) ||
-          entry.eventTags.some((t) => t.includes(q))
+          entry.ageStr.includes(normalizedSearchQuery) ||
+          entry.yearStr.includes(normalizedSearchQuery) ||
+          entry.calendarYearStr.includes(normalizedSearchQuery) ||
+          entry.phaseLower.includes(normalizedSearchQuery) ||
+          (entry.isRrifActive && 'rrif'.includes(normalizedSearchQuery)) ||
+          entry.eventTags.some((t) => t.includes(normalizedSearchQuery))
         );
       });
-    }, [account.entries, filterMode, searchQuery]);
+    }, [account.entries, filterMode, normalizedSearchQuery]);
 
-    const isAuditClean = account.maxRowVariance < 0.005 && account.cumulativeVariance < 0.005;
+    // Live $0.00 variance reconciliation check & cumulative footer totals
+    const auditAndTotals = useMemo(() => {
+      const isAuditClean = account.maxRowVariance < 0.005 && account.cumulativeVariance < 0.005;
+      const maxVariance = Math.max(account.maxRowVariance, account.cumulativeVariance);
+      return {
+        isAuditClean,
+        maxVarianceFormatted: formatCurrency(maxVariance, true, false),
+        initialStartingFormatted: formatCurrency(account.initialStarting, showCents, false),
+        totalContributionsFormatted: formatCurrency(account.totalContributions, showCents, false),
+        totalTransfersInFormatted: formatCurrency(account.totalTransfersIn, showCents, false),
+        totalWithdrawalsFormatted: formatCurrency(account.totalWithdrawals, showCents, false),
+        totalInterestEarnedFormatted: `${account.totalInterestEarned > 0 ? '+' : ''}${formatCurrency(
+          account.totalInterestEarned,
+          showCents,
+          false
+        )}`,
+        finalClosingFormatted: formatCurrency(account.finalClosing, showCents, false),
+        tieOutFormatted: isAuditClean
+          ? '$0.00'
+          : formatCurrency(account.cumulativeVariance, true, false)
+      };
+    }, [
+      account.initialStarting,
+      account.totalContributions,
+      account.totalTransfersIn,
+      account.totalWithdrawals,
+      account.totalInterestEarned,
+      account.finalClosing,
+      account.maxRowVariance,
+      account.cumulativeVariance,
+      showCents
+    ]);
 
-    const renderIcon = () => {
+    const accountIcon = useMemo(() => {
       if (account.id === 'consolidated') return <Layers className={`w-4 h-4 ${styles.iconText}`} />;
       if (account.id === 'rrsp') return <Landmark className={`w-4 h-4 ${styles.iconText}`} />;
       if (account.id === 'tfsa') return <Sparkles className={`w-4 h-4 ${styles.iconText}`} />;
       if (account.id === 'fhsa') return <Home className={`w-4 h-4 ${styles.iconText}`} />;
       return <TrendingUp className={`w-4 h-4 ${styles.iconText}`} />;
-    };
+    }, [account.id, styles.iconText]);
 
     const effectiveCollapsed = !isFullscreen && isCollapsed;
 
@@ -380,7 +775,7 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
         >
           <div className="flex items-start gap-3 min-w-0">
             <div className={`p-2.5 rounded-xl border shrink-0 mt-0.5 ${styles.iconBg}`}>
-              {renderIcon()}
+              {accountIcon}
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -395,7 +790,7 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
                 <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/70">
                   {account.returnBadge}
                 </span>
-                {isAuditClean ? (
+                {auditAndTotals.isAuditClean ? (
                   <span
                     title="Every year satisfies Starting + Contributions + Transfers − Withdrawals + Interest = Closing to the penny ($0.00 variance)."
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-800/60"
@@ -406,7 +801,7 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
                 ) : (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 border border-rose-200/70 dark:border-rose-800/60">
                     <AlertTriangle className="w-3 h-3" />
-                    Var {formatCurrency(Math.max(account.maxRowVariance, account.cumulativeVariance), true, false)}
+                    Var {auditAndTotals.maxVarianceFormatted}
                   </span>
                 )}
                 <span
@@ -414,7 +809,7 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
                   title="Date this account ledger was generated"
                 >
                   <Calendar className="w-3 h-3 text-slate-400" />
-                  Generated {formatLedgerGeneratedDate()}
+                  Generated {generatedDateLabel}
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -426,7 +821,7 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
           <div className="flex items-center gap-2 self-end lg:self-center shrink-0">
             <button
               type="button"
-              onClick={() => setIsFullscreen((prev) => !prev)}
+              onClick={handleToggleFullscreen}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition cursor-pointer"
               title={isFullscreen ? 'Exit Fullscreen (Esc)' : 'Expand Ledger Fullscreen'}
             >
@@ -445,7 +840,7 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
             {!isFullscreen && (
               <SectionCollapseButton
                 isCollapsed={isCollapsed}
-                onToggle={() => toggleSectionCollapse(account.sectionKey)}
+                onToggle={handleToggleCollapse}
                 sectionLabel={account.name}
               />
             )}
@@ -459,7 +854,7 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
               Starting (Age {account.entries[0]?.age ?? '-'})
             </div>
             <div className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 tabular-nums mt-0.5">
-              {formatCurrency(account.initialStarting, showCents, false)}
+              {auditAndTotals.initialStartingFormatted}
             </div>
           </div>
           <div>
@@ -467,7 +862,7 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
               Total Contributions
             </div>
             <div className="text-xs sm:text-sm font-bold text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5">
-              {formatCurrency(account.totalContributions, showCents, false)}
+              {auditAndTotals.totalContributionsFormatted}
             </div>
           </div>
           <div>
@@ -475,7 +870,7 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
               Total Withdrawals
             </div>
             <div className="text-xs sm:text-sm font-bold text-amber-700 dark:text-amber-400 tabular-nums mt-0.5">
-              {formatCurrency(account.totalWithdrawals, showCents, false)}
+              {auditAndTotals.totalWithdrawalsFormatted}
             </div>
           </div>
           <div>
@@ -489,8 +884,7 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
                   : 'text-rose-600 dark:text-rose-400'
               }`}
             >
-              {account.totalInterestEarned > 0 ? '+' : ''}
-              {formatCurrency(account.totalInterestEarned, showCents, false)}
+              {auditAndTotals.totalInterestEarnedFormatted}
             </div>
           </div>
           <div className="col-span-2 sm:col-span-1">
@@ -498,7 +892,7 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
               Closing (Age {account.entries[account.entries.length - 1]?.age ?? '-'})
             </div>
             <div className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">
-              {formatCurrency(account.finalClosing, showCents, false)}
+              {auditAndTotals.finalClosingFormatted}
             </div>
           </div>
         </div>
@@ -509,14 +903,7 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
             {/* Filter & Search Bar */}
             <div className="px-4 sm:px-6 py-3 border-b border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2.5 shrink-0 bg-white dark:bg-slate-900">
               <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    { id: 'all', label: `All Years (${account.entries.length})` },
-                    { id: 'working', label: `Working (${workingCount})` },
-                    { id: 'retirement', label: `Retirement (${retirementCount})` },
-                    { id: 'activity', label: `Draws & Events (${activityCount})` }
-                  ] as Array<{ id: RowFilterMode; label: string }>
-                ).map((tab) => (
+                {filterTabs.map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
@@ -535,12 +922,23 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
               <div className="relative w-full sm:w-56">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
+                  ref={searchInputRef}
                   type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  defaultValue=""
+                  onChange={handleSearchChange}
                   placeholder="Filter age, year, buffer, rrif..."
-                  className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                  className="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                 />
+                {hasSearchText && (
+                  <button
+                    type="button"
+                    onClick={clearSearch}
+                    aria-label="Clear filter"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs cursor-pointer"
+                  >
+                    ×
+                  </button>
+                )}
               </div>
             </div>
 
@@ -590,251 +988,20 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
                       </td>
                     </tr>
                   ) : (
-                    filteredEntries.map((entry, idx) => {
-                      const { roll } = entry;
-                      const isHovered = highlightedAge === entry.age;
-                      const hasBufferDraw = (roll.bufferDraw || 0) >= 0.01;
-                      const hasHousingDraw = (roll.housingDraw || 0) >= 0.01;
-                      const hasMeltdownDraw = (roll.meltdownDraw || 0) >= 0.01;
-                      const hasFhsaOut = (roll.fhsaRolloverOut || 0) >= 0.01;
-                      const hasMatch = (roll.employerMatch || 0) >= 0.01;
-                      const hasSurplusIn = (roll.retirementSurplusIn || 0) >= 0.01;
-                      const hasFhsaIn = (roll.fhsaRolloverIn || 0) >= 0.01;
-                      const hasHomeSaleIn = (roll.homeSaleIn || 0) >= 0.01;
-                      const hasMeltdownIn = (roll.meltdownReinvestIn || 0) >= 0.01;
-                      const isContribPaused =
-                        !entry.isRetired &&
-                        account.plannedContributionRef > 0 &&
-                        roll.contributions < 0.01 &&
-                        (entry.isEarlyDepletionYear || entry.hasUnfundedShortfall);
-                      const rowOk = entry.variance < 0.005;
-
-                      return (
-                        <tr
-                          key={entry.age}
-                          onMouseEnter={() => onHoverAge(entry.age)}
-                          onMouseLeave={() => onHoverAge(null)}
-                          className={`transition-colors ${
-                            entry.isRetirementRow
-                              ? 'bg-amber-50/75 dark:bg-amber-950/35 border-y-2 border-amber-300/80 dark:border-amber-600/60'
-                              : hasBufferDraw && !entry.isRetired
-                              ? 'bg-amber-50/40 dark:bg-amber-950/20'
-                              : isHovered
-                              ? 'bg-slate-100/80 dark:bg-slate-800/70'
-                              : idx % 2 === 0
-                              ? 'bg-white dark:bg-slate-900'
-                              : 'bg-slate-50/45 dark:bg-slate-900/60'
-                          }`}
-                        >
-                          {/* Age */}
-                          <td className="py-2 px-3 text-center font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                            <div className="inline-flex items-center justify-center gap-1">
-                              <span>{entry.age}</span>
-                              {entry.isRetirementRow && (
-                                <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-500 text-white">
-                                  RETIRE
-                                </span>
-                              )}
-                              {account.id === 'rrsp' && entry.age === 72 && (
-                                <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-indigo-600 text-white">
-                                  RRIF
-                                </span>
-                              )}
-                            </div>
-                          </td>
-
-                          {/* Year (Actual Calendar Year) */}
-                          <td
-                            className="py-2 px-2.5 text-center font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap"
-                            title={
-                              entry.isPartialYear
-                                ? `Simulation Year ${entry.year} • Prorated for remaining ${entry.daysRemainingInYear ?? 0} days of ${entry.calendarYear} (${((entry.yearFraction ?? 0) * 100).toFixed(1)}% of year)`
-                                : `Simulation Year ${entry.year}`
-                            }
-                          >
-                            <div>{entry.calendarYear}</div>
-                            {entry.isPartialYear && (
-                              <div className="text-[9px] font-sans font-semibold text-amber-600 dark:text-amber-400 leading-tight mt-0.5">
-                                {(entry.daysRemainingInYear ?? 0) === 0 ? 'Year-end' : `${entry.daysRemainingInYear}d left`}
-                              </div>
-                            )}
-                          </td>
-
-                          {/* Phase */}
-                          <td className="py-2 px-3 text-center border-r border-slate-100 dark:border-slate-800 whitespace-nowrap">
-                            <span
-                              className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                                entry.isRrifActive
-                                  ? 'bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200/60 dark:border-violet-800/60'
-                                  : entry.isRetired
-                                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/60'
-                                  : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400 border border-indigo-200/60 dark:border-indigo-800/60'
-                              }`}
-                            >
-                              {entry.isRrifActive
-                                ? 'RRIF'
-                                : entry.isRetired
-                                ? 'Retirement'
-                                : 'Working'}
-                            </span>
-                          </td>
-
-                          {/* Starting Balance */}
-                          <td className="py-2 px-3 text-right font-medium text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
-                            {formatCurrency(roll.startingBalance, showCents, false)}
-                          </td>
-
-                          {/* Contributions */}
-                          <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
-                            {roll.contributions >= 0.005 ? (
-                              <div className="flex flex-col items-end">
-                                <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                                  +{formatCurrency(roll.contributions, showCents, false)}
-                                </span>
-                                {hasMatch && (
-                                  <span
-                                    title={`Includes ${formatCurrency(roll.employerMatch || 0, true, false)} employer RRSP match`}
-                                    className="text-[9px] font-semibold text-indigo-600 dark:text-indigo-400"
-                                  >
-                                    incl. {formatCurrency(roll.employerMatch || 0, showCents, false)} match
-                                  </span>
-                                )}
-                                {hasSurplusIn && (
-                                  <span className="text-[9px] font-semibold text-teal-600 dark:text-teal-400">
-                                    Surplus Reinv.
-                                  </span>
-                                )}
-                              </div>
-                            ) : isContribPaused ? (
-                              <span
-                                title="Contributions paused automatically due to household cash flow deficit"
-                                className="inline-block text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200/70 dark:border-rose-800/60"
-                              >
-                                Paused
-                              </span>
-                            ) : (
-                              <span className="text-slate-300 dark:text-slate-600">-</span>
-                            )}
-                          </td>
-
-                          {/* Transfers / Events (dynamic) */}
-                          {account.hasAnyTransfers && (
-                            <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
-                              {roll.transfersIn >= 0.005 ? (
-                                <div className="flex flex-col items-end">
-                                  <span className="font-semibold text-sky-700 dark:text-sky-400">
-                                    +{formatCurrency(roll.transfersIn, showCents, false)}
-                                  </span>
-                                  <div className="flex flex-wrap justify-end gap-1">
-                                    {hasFhsaIn && (
-                                      <span className="text-[9px] font-semibold text-sky-600 dark:text-sky-400">
-                                        FHSA Rollover
-                                      </span>
-                                    )}
-                                    {hasHomeSaleIn && (
-                                      <span className="text-[9px] font-semibold text-emerald-600 dark:text-emerald-400">
-                                        Home Sale
-                                      </span>
-                                    )}
-                                    {hasMeltdownIn && (
-                                      <span className="text-[9px] font-semibold text-violet-600 dark:text-violet-400">
-                                        Meltdown Reinv.
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              ) : (
-                                <span className="text-slate-300 dark:text-slate-600">-</span>
-                              )}
-                            </td>
-                          )}
-
-                          {/* Withdrawals */}
-                          <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
-                            {roll.withdrawals >= 0.005 ? (
-                              <div className="flex flex-col items-end">
-                                <span className="font-semibold text-amber-700 dark:text-amber-400">
-                                  -{formatCurrency(roll.withdrawals, showCents, false)}
-                                </span>
-                                <div className="flex flex-wrap justify-end gap-1 mt-0.5">
-                                  {hasBufferDraw && (
-                                    <span
-                                      title={`Cashflow deficit buffer draw: ${formatCurrency(roll.bufferDraw || 0, true, false)}`}
-                                      className="text-[9px] font-bold uppercase px-1 rounded bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300"
-                                    >
-                                      {entry.isRetired ? 'Ret. Buffer' : 'Early Buffer'}
-                                    </span>
-                                  )}
-                                  {hasMeltdownDraw && (
-                                    <span className="text-[9px] font-bold uppercase px-1 rounded bg-violet-100 dark:bg-violet-900/60 text-violet-700 dark:text-violet-300">
-                                      Meltdown
-                                    </span>
-                                  )}
-                                  {hasHousingDraw && (
-                                    <span className="text-[9px] font-bold uppercase px-1 rounded bg-sky-100 dark:bg-sky-900/60 text-sky-700 dark:text-sky-300">
-                                      Home Purchase
-                                    </span>
-                                  )}
-                                  {hasFhsaOut && (
-                                    <span className="text-[9px] font-bold uppercase px-1 rounded bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300">
-                                      To RRSP
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            ) : (
-                              <span className="text-slate-300 dark:text-slate-600">-</span>
-                            )}
-                          </td>
-
-                          {/* Interest Earned */}
-                          <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
-                            {Math.abs(roll.interestEarned) >= 0.005 ? (
-                              <span
-                                className={`font-semibold ${
-                                  roll.interestEarned > 0
-                                    ? 'text-teal-700 dark:text-teal-400'
-                                    : 'text-rose-600 dark:text-rose-400'
-                                }`}
-                              >
-                                {roll.interestEarned > 0 ? '+' : ''}
-                                {formatCurrency(roll.interestEarned, showCents, false)}
-                              </span>
-                            ) : (
-                              <span className="text-slate-300 dark:text-slate-600">-</span>
-                            )}
-                          </td>
-
-                          {/* Closing Balance */}
-                          <td className="py-2 px-3 text-right font-bold tabular-nums whitespace-nowrap border-l border-slate-100 dark:border-slate-800 text-slate-900 dark:text-white">
-                            {formatCurrency(roll.closingBalance, showCents, false)}
-                          </td>
-
-                          {/* Tie-Out Check */}
-                          <td className="py-2 px-2.5 text-center whitespace-nowrap">
-                            {rowOk ? (
-                              <span
-                                title={`Verified: ${formatCurrency(roll.startingBalance, true, false)} + ${formatCurrency(roll.contributions, true, false)}${
-                                  roll.transfersIn >= 0.005
-                                    ? ` + ${formatCurrency(roll.transfersIn, true, false)}`
-                                    : ''
-                                } − ${formatCurrency(roll.withdrawals, true, false)} + ${formatCurrency(roll.interestEarned, true, false)} = ${formatCurrency(roll.closingBalance, true, false)} (Variance: $0.00)`}
-                                className="inline-flex items-center justify-center text-emerald-600 dark:text-emerald-400"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                              </span>
-                            ) : (
-                              <span
-                                title={`Variance detected: ${formatCurrency(entry.variance, true, false)}`}
-                                className="inline-flex items-center justify-center text-rose-500"
-                              >
-                                <AlertTriangle className="w-3.5 h-3.5" />
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
+                    filteredEntries.map((entry, idx) => (
+                      <RetirementAccountLedgerRow
+                        key={entry.age}
+                        entry={entry}
+                        rowIndex={idx}
+                        accountId={account.id}
+                        hasAnyTransfers={account.hasAnyTransfers}
+                        plannedContributionRef={account.plannedContributionRef}
+                        showCents={showCents}
+                        isHovered={highlightedAge === entry.age}
+                        onMouseEnterAge={handleRowMouseEnter}
+                        onMouseLeaveAge={handleRowMouseLeave}
+                      />
+                    ))
                   )}
                 </tbody>
                 <tfoot className="sticky bottom-0 z-20 bg-slate-100 dark:bg-slate-950 border-t-2 border-slate-300 dark:border-slate-700 shadow-[0_-4px_10px_-2px_rgba(0,0,0,0.08)]">
@@ -843,18 +1010,18 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
                       Cumulative Totals
                     </td>
                     <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
-                      {formatCurrency(account.initialStarting, showCents, false)}
+                      {auditAndTotals.initialStartingFormatted}
                     </td>
                     <td className="py-2.5 px-3 text-right text-emerald-700 dark:text-emerald-400 tabular-nums whitespace-nowrap">
-                      +{formatCurrency(account.totalContributions, showCents, false)}
+                      +{auditAndTotals.totalContributionsFormatted}
                     </td>
                     {account.hasAnyTransfers && (
                       <td className="py-2.5 px-3 text-right text-sky-700 dark:text-sky-400 tabular-nums whitespace-nowrap">
-                        +{formatCurrency(account.totalTransfersIn, showCents, false)}
+                        +{auditAndTotals.totalTransfersInFormatted}
                       </td>
                     )}
                     <td className="py-2.5 px-3 text-right text-amber-700 dark:text-amber-400 tabular-nums whitespace-nowrap">
-                      -{formatCurrency(account.totalWithdrawals, showCents, false)}
+                      -{auditAndTotals.totalWithdrawalsFormatted}
                     </td>
                     <td
                       className={`py-2.5 px-3 text-right tabular-nums whitespace-nowrap ${
@@ -863,14 +1030,13 @@ const SingleAccountLedgerCard: React.FC<SingleAccountLedgerCardProps> = React.me
                           : 'text-rose-600 dark:text-rose-400'
                       }`}
                     >
-                      {account.totalInterestEarned > 0 ? '+' : ''}
-                      {formatCurrency(account.totalInterestEarned, showCents, false)}
+                      {auditAndTotals.totalInterestEarnedFormatted}
                     </td>
                     <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap border-l border-slate-200 dark:border-slate-800">
-                      {formatCurrency(account.finalClosing, showCents, false)}
+                      {auditAndTotals.finalClosingFormatted}
                     </td>
                     <td className="py-2.5 px-2.5 text-center text-[10px] font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                      {isAuditClean ? '$0.00' : formatCurrency(account.cumulativeVariance, true, false)}
+                      {auditAndTotals.tieOutFormatted}
                     </td>
                   </tr>
                 </tfoot>
@@ -890,7 +1056,7 @@ export interface RetirementAccountsLedgerProps {
   inputs?: RetirementInputs;
 }
 
-export const RetirementAccountsLedger: React.FC<RetirementAccountsLedgerProps> = ({
+export const RetirementAccountsLedger: React.FC<RetirementAccountsLedgerProps> = React.memo(({
   yearlyResults: propResults,
   inputs: propInputs
 }) => {
@@ -914,6 +1080,24 @@ export const RetirementAccountsLedger: React.FC<RetirementAccountsLedgerProps> =
   const [showCents, setShowCents] = useState<boolean>(true);
   const [highlightedAge, setHighlightedAge] = useState<number | null>(null);
   const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
+
+  const generatedDateLabel = useMemo(() => formatLedgerGeneratedDate(), []);
+
+  const handleHoverAge = useCallback((age: number | null) => {
+    setHighlightedAge((prev) => (prev === age ? prev : age));
+  }, []);
+
+  const handleToggleReconciliationCollapse = useCallback(() => {
+    toggleSectionCollapse('accountsReconciliation');
+  }, [toggleSectionCollapse]);
+
+  const handleConfigureAccounts = useCallback(() => {
+    setActiveView('inputs');
+    setActiveInputTab('accounts');
+  }, [setActiveView, setActiveInputTab]);
+
+  const handleShowCentsTrue = useCallback(() => setShowCents(true), []);
+  const handleShowCentsFalse = useCallback(() => setShowCents(false), []);
 
   // Reset spouse scope if user switches from married to single
   useEffect(() => {
@@ -1318,7 +1502,6 @@ export const RetirementAccountsLedger: React.FC<RetirementAccountsLedgerProps> =
             'Your Retirement Accounts Excel workbook has been generated with native roll-forward formulas.'
         },
         async () => {
-          const { dynamicImportWithRetry } = await import('../utils/dynamicImportWithRetry');
           const { exportRetirementAccountsToExcel } = await dynamicImportWithRetry(
             () => import('../utils/accountsExcelExport')
           );
@@ -1372,10 +1555,7 @@ export const RetirementAccountsLedger: React.FC<RetirementAccountsLedgerProps> =
         </div>
         <button
           type="button"
-          onClick={() => {
-            setActiveView('inputs');
-            setActiveInputTab('accounts');
-          }}
+          onClick={handleConfigureAccounts}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition cursor-pointer"
         >
           <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -1416,7 +1596,7 @@ export const RetirementAccountsLedger: React.FC<RetirementAccountsLedgerProps> =
                   title="Date these account ledgers were generated"
                 >
                   <Calendar className="w-3 h-3 text-slate-400" />
-                  Generated {formatLedgerGeneratedDate()}
+                  Generated {generatedDateLabel}
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -1432,7 +1612,7 @@ export const RetirementAccountsLedger: React.FC<RetirementAccountsLedgerProps> =
             <div className="inline-flex items-center rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5 border border-slate-200/70 dark:border-slate-700/70">
               <button
                 type="button"
-                onClick={() => setShowCents(true)}
+                onClick={handleShowCentsTrue}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
                   showCents
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
@@ -1443,7 +1623,7 @@ export const RetirementAccountsLedger: React.FC<RetirementAccountsLedgerProps> =
               </button>
               <button
                 type="button"
-                onClick={() => setShowCents(false)}
+                onClick={handleShowCentsFalse}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
                   !showCents
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
@@ -1471,7 +1651,7 @@ export const RetirementAccountsLedger: React.FC<RetirementAccountsLedgerProps> =
 
             <SectionCollapseButton
               isCollapsed={isReconciliationCollapsed}
-              onToggle={() => toggleSectionCollapse('accountsReconciliation')}
+              onToggle={handleToggleReconciliationCollapse}
               sectionLabel="Retirement Accounts Reconciliation"
             />
           </div>
@@ -1690,10 +1870,13 @@ export const RetirementAccountsLedger: React.FC<RetirementAccountsLedgerProps> =
             account={account}
             showCents={showCents}
             highlightedAge={highlightedAge}
-            onHoverAge={setHighlightedAge}
+            generatedDateLabel={generatedDateLabel}
+            onHoverAge={handleHoverAge}
           />
         ))}
       </div>
     </div>
   );
-};
+});
+
+RetirementAccountsLedger.displayName = 'RetirementAccountsLedger';

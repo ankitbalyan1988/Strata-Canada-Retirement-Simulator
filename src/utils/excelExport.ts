@@ -11,7 +11,6 @@ import {
 import { generateEstateMilestoneLedger, DEFAULT_ESTATE_INPUTS } from './estatePlanning';
 import { calculateExpatRetirementPlan } from './expatSimulator';
 import { DEFAULT_EXPAT_INPUTS } from './expatCountries';
-import { appendAccountLedgerSheetsToWorkbook } from './accountsExcelExport';
 import { formatLedgerGeneratedIsoDate, getCalendarYearForSimYear } from './dateOfBirth';
 
 export interface ExcelExportOptions {
@@ -2008,6 +2007,7 @@ export async function exportMasterComprehensiveExcel({
 
   // 3. Tabs: Individual Account Roll-Forward Ledgers (all modelled years)
   await emitExcelProgress('Generating individual retirement account roll-forward ledgers...');
+  const { appendAccountLedgerSheetsToWorkbook } = await import('./accountsExcelExport');
   appendAccountLedgerSheetsToWorkbook(workbook, inputs, yearlyResults, {
     includeConsolidated: false,
     tabPrefix: 'Account - '

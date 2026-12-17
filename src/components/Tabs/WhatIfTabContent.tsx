@@ -1,4 +1,4 @@
-import React, { useMemo, useEffect, useCallback } from 'react';
+import React, { useMemo, useEffect, useCallback, useDeferredValue } from 'react';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { calculateWhatIfSimulation } from '../../utils/whatIfCalculator';
@@ -37,10 +37,21 @@ export const WhatIfTabContent: React.FC = () => {
     }
   }, [whatIfSettings.isActive, setWhatIfSettings]);
 
-  // Compute what-if simulation results
+  // Defer multi-scenario simulation inputs so slider thumbs remain controlled and 60fps
+  const deferredInputs = useDeferredValue(inputs);
+  const deferredWhatIfSettings = useDeferredValue(whatIfSettings);
+  const deferredSummary = useDeferredValue(summary);
+  const deferredYearlyResults = useDeferredValue(yearlyResults);
+
+  // Compute what-if simulation results on deferred priority
   const whatIfResult = useMemo(() => {
-    return calculateWhatIfSimulation(inputs, whatIfSettings, summary, yearlyResults);
-  }, [inputs, whatIfSettings, summary, yearlyResults]);
+    return calculateWhatIfSimulation(
+      deferredInputs,
+      deferredWhatIfSettings,
+      deferredSummary,
+      deferredYearlyResults
+    );
+  }, [deferredInputs, deferredWhatIfSettings, deferredSummary, deferredYearlyResults]);
 
   const handleApplyPreset = useCallback((presetSettings: { returnDelta: number; appreciationDelta: number; inflationDelta: number }) => {
     setWhatIfSettings((prev) => ({

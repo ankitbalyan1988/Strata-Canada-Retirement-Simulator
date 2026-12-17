@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useDeferredValue } from 'react';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import {
@@ -37,10 +37,21 @@ export function StressTestHealthCard() {
   const isCollapsed = useSimulationStore((state) => Boolean(state.collapsedSections.stressTest));
   const toggleSectionCollapse = useSimulationStore((state) => state.toggleSectionCollapse);
 
+  // Defer heavy multi-scenario stress recalculations while keeping slider thumbs instant
+  const deferredInputs = useDeferredValue(inputs);
+  const deferredSummary = useDeferredValue(summary);
+  const deferredStressTiming = useDeferredValue(stressTiming);
+  const deferredCustomStressAge = useDeferredValue(customStressAge);
+
   // Compute stress test health analysis incorporating user's timing and custom age
   const health = useMemo(() => {
-    return calculateStressTestHealth(inputs, summary, stressTiming, customStressAge);
-  }, [inputs, summary, stressTiming, customStressAge]);
+    return calculateStressTestHealth(
+      deferredInputs,
+      deferredSummary,
+      deferredStressTiming,
+      deferredCustomStressAge
+    );
+  }, [deferredInputs, deferredSummary, deferredStressTiming, deferredCustomStressAge]);
 
   // Selected scenario for detail view
   const [selectedScenarioId, setSelectedScenarioId] = useState<string>(health.worstCaseScenario.id);
@@ -52,8 +63,13 @@ export function StressTestHealthCard() {
 
   // Compute full annual simulation ledger for selected scenario with custom timing
   const scenarioDetails = useMemo(() => {
-    return runStressScenarioSimulation(inputs, activeScenario.id, stressTiming, customStressAge);
-  }, [inputs, activeScenario.id, stressTiming, customStressAge]);
+    return runStressScenarioSimulation(
+      deferredInputs,
+      activeScenario.id,
+      deferredStressTiming,
+      deferredCustomStressAge
+    );
+  }, [deferredInputs, activeScenario.id, deferredStressTiming, deferredCustomStressAge]);
 
   // Health color styling
   const ratingTheme = {

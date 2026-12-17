@@ -15,6 +15,21 @@ import {
 import { RetirementInputs, SimulationSummary } from '../types/retirement';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
+import { DEFAULT_TAX_YEAR_CONFIG } from '../utils/canadianTax';
+import { AnimatedNumber } from './AnimatedNumber';
+import { KpiFormulaTooltip } from './KpiFormulaTooltip';
+
+const formatMillions = (val: number) => {
+  if (Math.abs(val) >= 1000000) return `$${(val / 1000000).toFixed(2)}M`;
+  return `$${Math.round(val / 1000)}k`;
+};
+
+const formatWholeDollar = (val: number) => `$${Math.round(val).toLocaleString()}`;
+const formatCareerYears = (val: number) => {
+  const rounded = Math.round(val);
+  return `${rounded} ${rounded === 1 ? 'Year' : 'Years'}`;
+};
+const formatRetirementYears = (val: number) => `${Math.round(val)} Years`;
 
 export interface HeroRetirementSliderProps {
   inputs?: RetirementInputs;
@@ -30,6 +45,8 @@ export const HeroRetirementSlider: React.FC<HeroRetirementSliderProps> = (props)
   const storeMaritalStatus = useSimulationStore((state) => state.inputs.maritalStatus);
   const storeSpouse = useSimulationStore(useShallow((state) => state.inputs.spouse));
   const storeTargetSpending = useSimulationStore((state) => state.inputs.targetRetirementSpendingToday);
+  const storeInflationRate = useSimulationStore((state) => state.inputs.inflationRate);
+  const storeProvince = useSimulationStore((state) => state.inputs.province);
   const storeSummary = useSimulationStore(useShallow((state) => state.summary));
   const applyRetirementAge = useSimulationStore((state) => state.applyRetirementAge);
 
@@ -39,6 +56,9 @@ export const HeroRetirementSlider: React.FC<HeroRetirementSliderProps> = (props)
   const maritalStatus = props.inputs?.maritalStatus ?? storeMaritalStatus;
   const spouse = props.inputs?.spouse ?? storeSpouse;
   const targetSpending = props.inputs?.targetRetirementSpendingToday ?? storeTargetSpending;
+  const inflationRate = props.inputs?.inflationRate ?? storeInflationRate ?? 0.022;
+  const province = props.inputs?.province ?? storeProvince ?? 'ON';
+  const provName = DEFAULT_TAX_YEAR_CONFIG.provincial[province]?.name || 'Ontario';
   const summary = props.summary ?? storeSummary;
   const onChangeRetirementAge = props.onChangeRetirementAge ?? applyRetirementAge;
 
@@ -54,11 +74,6 @@ export const HeroRetirementSlider: React.FC<HeroRetirementSliderProps> = (props)
 
   const yearsToRetire = Math.max(0, retirementAge - currentAge);
   const yearsInRetirement = Math.max(0, lifeExpectancy - retirementAge);
-
-  const formatMillions = (val: number) => {
-    if (val >= 1000000) return `$${(val / 1000000).toFixed(2)}M`;
-    return `$${Math.round(val / 1000)}k`;
-  };
 
   const landmarks = [
     { age: 55, label: 'Early (55)', note: 'Coast / FIRE' },
@@ -206,11 +221,33 @@ export const HeroRetirementSlider: React.FC<HeroRetirementSliderProps> = (props)
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               
               <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/80 rounded-xl p-3.5 flex flex-col">
-                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                  <Hourglass className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" /> Career Remaining
-                </span>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1 min-w-0">
+                    <Hourglass className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+                    <span className="truncate">Career Remaining</span>
+                  </span>
+                  <KpiFormulaTooltip
+                    badge="Accumulation Window"
+                    title="Remaining Working & Contribution Years"
+                    accent="slate"
+                    explanation="Number of compounding and earning years remaining before employment income stops and retirement decumulation begins."
+                    formula="Career Remaining = max(0, Target Retirement Age − Current Age)"
+                    liveBreakdown={[
+                      { label: 'Current Age', value: `Age ${currentAge}` },
+                      { label: 'Retire Target', value: `Age ${retirementAge}` },
+                      { label: 'Active Window', value: `${yearsToRetire} yrs` },
+                      { label: 'Tax Jurisdiction', value: provName }
+                    ]}
+                    taxAssumptions={[
+                      `Each working year generates 18% new RRSP room (up to $${DEFAULT_TAX_YEAR_CONFIG.registeredCaps.rrspMaxRoomBase.toLocaleString()}/yr) and CPP/CPP2 pensionable credits.`,
+                      'Employment earnings are taxed under progressive federal + provincial brackets with CPP/EI payroll deductions.',
+                      'Retiring before Age 65 defers access to CRA pension income splitting and the $2,000 Pension Income Credit (for RRIF income).'
+                    ]}
+                    citation="Accumulation Horizon Model"
+                  />
+                </div>
                 <span className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-50 mt-1 font-mono">
-                  {yearsToRetire} {yearsToRetire === 1 ? 'Year' : 'Years'}
+                  <AnimatedNumber value={yearsToRetire} format={formatCareerYears} />
                 </span>
                 <span className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
                   Accumulates till age {retirementAge}
@@ -218,35 +255,101 @@ export const HeroRetirementSlider: React.FC<HeroRetirementSliderProps> = (props)
               </div>
 
               <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/80 rounded-xl p-3.5 flex flex-col">
-                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                  <DollarSign className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> Nest Egg at Retirement
-                </span>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1 min-w-0">
+                    <DollarSign className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span className="truncate">Nest Egg at Retirement</span>
+                  </span>
+                  <KpiFormulaTooltip
+                    badge="Compounding Output"
+                    title="Projected Nest Egg at Selected Age"
+                    accent="emerald"
+                    explanation="Total nominal liquid portfolio plus net real estate equity at the end of your accumulation phase for the selected retirement age."
+                    formula="Nest Egg(Age Ret) = Σ(RRSP + TFSA + FHSA + Non-Reg) + Net Home Equity − Liabilities"
+                    liveBreakdown={[
+                      { label: 'At Retirement', value: formatMillions(summary.netWorthAtRetirement) },
+                      { label: `Peak (Age ${summary.peakNetWorthAge})`, value: formatMillions(summary.peakNetWorth) },
+                      { label: 'Compounding Yrs', value: `${yearsToRetire} yrs` },
+                      { label: 'Inflation Rate', value: `${(inflationRate * 100).toFixed(1)}% / yr` }
+                    ]}
+                    taxAssumptions={[
+                      'Each extra year of work adds another year of contributions, tax-deferred compounding, and one fewer year of portfolio withdrawals.',
+                      'Registered accounts (RRSP/TFSA/FHSA) compound free of annual tax drag; Non-Registered accounts incur annual tax drag.',
+                      'Principal residence equity grows 100% tax-free under Canada’s Principal Residence Exemption.'
+                    ]}
+                    citation="Interactive Retirement Age Engine"
+                  />
+                </div>
                 <span className="text-lg sm:text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
-                  {formatMillions(summary.netWorthAtRetirement)}
+                  <AnimatedNumber value={summary.netWorthAtRetirement} format={formatMillions} />
                 </span>
                 <span className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
-                  Peak: {formatMillions(summary.peakNetWorth)} (Age {summary.peakNetWorthAge})
+                  Peak: <AnimatedNumber value={summary.peakNetWorth} format={formatMillions} /> (Age {summary.peakNetWorthAge})
                 </span>
               </div>
 
               <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/80 rounded-xl p-3.5 flex flex-col">
-                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                  <TrendingUp className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" /> Monthly Target (Inflation-Adj)
-                </span>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1 min-w-0">
+                    <TrendingUp className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+                    <span className="truncate">Monthly Target (Inflation-Adj)</span>
+                  </span>
+                  <KpiFormulaTooltip
+                    badge="Purchasing Power"
+                    title="Inflation-Adjusted Monthly Retirement Target"
+                    accent="indigo"
+                    explanation="Average nominal after-tax monthly spending required during your retirement years to preserve your target lifestyle after cumulative CPI inflation."
+                    formula="Annual Target(t) = Spending Today × (1 + CPI)^t  |  Monthly Avg = Mean(Annual Target in Ret.) ÷ 12"
+                    liveBreakdown={[
+                      { label: "Today's $/mo", value: `${formatWholeDollar(targetSpending / 12)}/mo` },
+                      { label: 'Indexed Avg', value: `${formatWholeDollar(summary.averageAnnualRetirementSpendNominal / 12)}/mo` },
+                      { label: 'CPI Assumption', value: `${(inflationRate * 100).toFixed(1)}% / yr` },
+                      { label: 'Years to Retire', value: `${yearsToRetire} yrs` }
+                    ]}
+                    taxAssumptions={[
+                      'Expressed in net after-tax dollars—gross portfolio withdrawals are higher when drawing taxable RRSP/RRIF funds.',
+                      `CRA federal and ${provName} tax brackets, Basic Personal Amounts, and OAS thresholds are indexed at the same ${(inflationRate * 100).toFixed(1)}% CPI rate.`,
+                      'Delaying retirement shifts your retirement window further out, raising nominal inflation-adjusted dollars needed per month.'
+                    ]}
+                    citation="CPI Indexed Spending & Bracket Model"
+                  />
+                </div>
                 <span className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-50 mt-1 font-mono">
-                  ${Math.round(summary.averageAnnualRetirementSpendNominal / 12).toLocaleString()} /mo
+                  <AnimatedNumber value={summary.averageAnnualRetirementSpendNominal / 12} format={formatWholeDollar} /> /mo
                 </span>
                 <span className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
-                  Today's $: ${Math.round(targetSpending / 12).toLocaleString()} /mo
+                  Today's $: <AnimatedNumber value={targetSpending / 12} format={formatWholeDollar} /> /mo
                 </span>
               </div>
 
               <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/80 rounded-xl p-3.5 flex flex-col">
-                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                  <Award className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" /> Retirement Horizon
-                </span>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1 min-w-0">
+                    <Award className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+                    <span className="truncate">Retirement Horizon</span>
+                  </span>
+                  <KpiFormulaTooltip
+                    badge="Decumulation Span"
+                    title="Modeled Retirement Longevity Horizon"
+                    accent="blue"
+                    explanation="Total number of years your portfolio and government pensions must sustain your inflation-adjusted living expenses."
+                    formula="Retirement Horizon = max(0, Life Expectancy − Target Retirement Age)"
+                    liveBreakdown={[
+                      { label: 'Retire Age', value: `Age ${retirementAge}` },
+                      { label: 'Life Expectancy', value: `Age ${lifeExpectancy}` },
+                      { label: 'Decumulation', value: `${yearsInRetirement} yrs` },
+                      { label: 'Funded Status', value: summary.isFullyFunded ? '100% Funded' : `${summary.yearsFunded} yrs funded` }
+                    ]}
+                    taxAssumptions={[
+                      'CPP timing adjusts lifetime benefit from −36% at Age 60 to +42% at Age 70 (fully taxable, CPI-indexed).',
+                      'OAS starts between Age 65 and 70 (+36% max deferral) with an automatic +10% statutory boost at Age 75+.',
+                      'RRSP converts to RRIF at Age 71; any remaining RRIF balance at death triggers terminal deemed disposition tax unless rolled to a surviving spouse.'
+                    ]}
+                    citation="CPP / OAS / RRIF Lifecycle Rules"
+                  />
+                </div>
                 <span className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-50 mt-1 font-mono">
-                  {yearsInRetirement} Years
+                  <AnimatedNumber value={yearsInRetirement} format={formatRetirementYears} />
                 </span>
                 <span className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
                   Up to age {lifeExpectancy} life expectancy
