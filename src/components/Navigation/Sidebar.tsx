@@ -1,7 +1,6 @@
 import React from 'react';
 import { 
   LayoutDashboard, 
-  SlidersHorizontal, 
   Landmark, 
   Globe, 
   Scale, 
@@ -16,9 +15,6 @@ import {
   X,
   MapPin,
   CheckCircle2,
-  TrendingUp,
-  ShieldCheck,
-  Plane,
   RotateCcw,
   BookOpen,
   Users,
@@ -26,25 +22,16 @@ import {
   ShieldAlert,
   Sliders,
   User,
-  Receipt,
-  PiggyBank,
-  CreditCard,
-  Home,
-  Heart,
   ArrowRightLeft,
   HelpCircle,
-  Command,
   Loader2,
   Target,
-  Sparkles,
   Wallet
 } from 'lucide-react';
-import { useSimulationStore, AppView, DashboardTab, InputTab } from '../../store/useSimulationStore';
+import { useSimulationStore, AppView, DashboardTab } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { PROVINCIAL_BRACKETS } from '../../utils/canadianTax';
 import { CanadianProvince } from '../../types/retirement';
-import { isMacPlatform } from '../../utils/keyboardShortcuts';
-import { getDebtQualifierFlags } from '../../utils/debtCalculator';
 import { AppIcon } from '../AppIcon';
 
 export const Sidebar: React.FC = () => {
@@ -57,8 +44,6 @@ export const Sidebar: React.FC = () => {
 
   const activeDashboardTab = useSimulationStore((state) => state.activeDashboardTab);
   const setActiveDashboardTab = useSimulationStore((state) => state.setActiveDashboardTab);
-  const activeInputTab = useSimulationStore((state) => state.activeInputTab);
-  const setActiveInputTab = useSimulationStore((state) => state.setActiveInputTab);
   const isStressTestActive = useSimulationStore((state) => state.isStressTestActive);
   const hasWhatIfActive = useSimulationStore((state) => {
     const w = state.whatIfSettings;
@@ -74,35 +59,16 @@ export const Sidebar: React.FC = () => {
     currentAge,
     retirementAge,
     userName,
-    planExpatExit,
-    isMarried,
-    hasDebts,
-    isFutureOnlyDebtMode,
-    housingStatus,
-    showRealEstateSection
+    planExpatExit
   } = useSimulationStore(
     useShallow((state) => {
       const inp = state.inputs;
-      const dFlags = getDebtQualifierFlags(inp);
-      const hStatus: 'own' | 'rent' = inp.housingStatus ?? (
-        inp.realEstate?.ownsHome && inp.realEstate?.purchaseType !== 'future'
-          ? 'own'
-          : (inp.realEstate?.purchaseType === 'future' ? 'rent' : (inp.realEstate?.ownsHome === false ? 'rent' : 'own'))
-      );
-      const planFutureHome = inp.planFutureHomePurchase ?? Boolean(
-        inp.realEstate?.ownsHome && inp.realEstate?.purchaseType === 'future'
-      );
       return {
         province: inp.province,
         currentAge: inp.currentAge,
         retirementAge: inp.retirementAge,
         userName: inp.userName?.trim() || '',
-        planExpatExit: inp.planExpatExit ?? Boolean(inp.expat?.planToEmigrate),
-        isMarried: inp.maritalStatus === 'married',
-        hasDebts: dFlags.hasDebtModule,
-        isFutureOnlyDebtMode: dFlags.isFutureOnlyDebtMode,
-        housingStatus: hStatus,
-        showRealEstateSection: hStatus === 'own' || (hStatus === 'rent' && planFutureHome)
+        planExpatExit: inp.planExpatExit ?? Boolean(inp.expat?.planToEmigrate)
       };
     })
   );
@@ -117,13 +83,12 @@ export const Sidebar: React.FC = () => {
   const setIsCompareModalOpen = useSimulationStore((state) => state.setIsCompareModalOpen);
   const setIsSnapshotCompareModalOpen = useSimulationStore((state) => state.setIsSnapshotCompareModalOpen);
   const setIsAIPersonaModalOpen = useSimulationStore((state) => state.setIsAIPersonaModalOpen);
+  const setIsOnboardingWizardOpen = useSimulationStore((state) => state.setIsOnboardingWizardOpen);
   const setIsWealthGuideModalOpen = useSimulationStore((state) => state.setIsWealthGuideModalOpen);
   const setIsHelpGuideModalOpen = useSimulationStore((state) => state.setIsHelpGuideModalOpen);
-  const setIsCommandPaletteOpen = useSimulationStore((state) => state.setIsCommandPaletteOpen);
   const exportPdf = useSimulationStore((state) => state.exportPdf);
   const isExportingPdf = useSimulationStore((state) => state.isExportingPdf);
-  const resetToBlankCanvas = useSimulationStore((state) => state.resetToBlankCanvas);
-  const isMac = React.useMemo(() => isMacPlatform(), []);
+  const setIsCleanCanvasConfirmModalOpen = useSimulationStore((state) => state.setIsCleanCanvasConfirmModalOpen);
 
   const DASHBOARD_SUBTABS: Array<{
     id: DashboardTab;
@@ -138,24 +103,6 @@ export const Sidebar: React.FC = () => {
     { id: 'readiness', label: 'Retirement Readiness Check', icon: Target, badge: `${Math.round(readinessScore)}%` },
     { id: 'stresstest', label: 'Plan Stress Test', icon: ShieldAlert, badge: isStressTestActive ? 'Active' : undefined },
     { id: 'whatif', label: 'What-If Analysis', icon: Sliders, badge: hasWhatIfActive ? 'Active' : undefined }
-  ];
-
-  const INPUT_SUBTABS: Array<{
-    id: InputTab;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }> = [
-    { id: 'personal', label: 'Primary Profile', icon: User },
-    { id: 'expenses', label: 'Living Expenses', icon: Receipt },
-    { id: 'events', label: 'Life Events & Shocks', icon: Sparkles },
-    { id: 'accounts', label: 'Primary Accounts', icon: PiggyBank },
-    ...(showRealEstateSection ? [{ id: 'realestate' as InputTab, label: housingStatus === 'rent' ? 'Future Home' : 'Real Estate', icon: Home }] : []),
-    ...(hasDebts ? [{ id: 'debts' as InputTab, label: isFutureOnlyDebtMode ? 'Future Debts & Loans' : 'Debts & Loans', icon: CreditCard }] : []),
-    ...(isMarried ? [{ id: 'spouse' as InputTab, label: 'Spouse Profile', icon: Heart }] : []),
-    { id: 'pensions', label: 'CPP & OAS Pensions', icon: Landmark },
-    { id: 'market', label: 'Returns & Inflation', icon: TrendingUp },
-    { id: 'strategy', label: 'Drawdown Strategy', icon: ArrowRightLeft },
-    ...(planExpatExit ? [{ id: 'expat' as InputTab, label: 'Expat Relocation', icon: Globe }] : [])
   ];
 
   const navItems: Array<{
@@ -174,15 +121,6 @@ export const Sidebar: React.FC = () => {
       subtitle: 'KPIs, charts & ledger',
       icon: LayoutDashboard,
       activeHighlight: 'emerald'
-    },
-    {
-      id: 'inputs',
-      label: 'Profile & Plan Inputs',
-      shortLabel: 'Inputs',
-      subtitle: 'Income, accounts & debts',
-      icon: SlidersHorizontal,
-      badge: `Age ${currentAge} → ${retirementAge}`,
-      activeHighlight: 'blue'
     },
     {
       id: 'estate',
@@ -299,14 +237,11 @@ export const Sidebar: React.FC = () => {
               const isActive = activeView === item.id;
               const Icon = item.icon;
               const isDashboard = item.id === 'dashboard';
-              const isInputs = item.id === 'inputs';
 
               // Current active sub-tab title for subtitle hint
               const activeSubLabel = isDashboard
                 ? DASHBOARD_SUBTABS.find((t) => t.id === activeDashboardTab)?.label || 'Main Dashboard'
-                : isInputs
-                  ? INPUT_SUBTABS.find((t) => t.id === activeInputTab)?.label || 'Primary Profile'
-                  : null;
+                : null;
 
               return (
                 <div key={item.id} className="flex flex-col gap-1">
@@ -425,35 +360,6 @@ export const Sidebar: React.FC = () => {
                             })}
                           </div>
                         )}
-
-                        {/* Collapsed Inputs Sub-tabs */}
-                        {isInputs && (
-                          <div className="flex flex-col gap-0.5 pt-0.5 max-h-64 overflow-y-auto scrollbar-thin">
-                            {INPUT_SUBTABS.map((sub) => {
-                              const isSubActive = isActive && activeInputTab === sub.id;
-                              const SubIcon = sub.icon;
-                              return (
-                                <button
-                                  key={sub.id}
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setActiveView('inputs');
-                                    setActiveInputTab(sub.id);
-                                  }}
-                                  className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs transition-colors cursor-pointer text-left ${
-                                    isSubActive
-                                      ? 'bg-emerald-500/25 text-emerald-200 font-semibold'
-                                      : 'text-slate-300 hover:text-white hover:bg-slate-700/60'
-                                  }`}
-                                >
-                                  <SubIcon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                                  <span className="truncate">{sub.label}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
                       </div>
                     )}
                   </div>
@@ -502,45 +408,6 @@ export const Sidebar: React.FC = () => {
                       })}
                     </div>
                   )}
-
-                  {/* Expanded Sub-tabs Drawer for Profile & Plan Inputs (Interactive Discoverability) */}
-                  {!isSidebarCollapsed && isInputs && isActive && (
-                    <div className="ml-4 pl-3 border-l-2 border-emerald-500/20 dark:border-emerald-500/15 flex flex-col gap-0.5 py-1 my-0.5 animate-in slide-in-from-left-2 duration-200">
-                      {INPUT_SUBTABS.map((sub) => {
-                        const isSubActive = activeInputTab === sub.id;
-                        const SubIcon = sub.icon;
-
-                        return (
-                          <button
-                            key={sub.id}
-                            type="button"
-                            onClick={() => {
-                              setActiveView('inputs');
-                              setActiveInputTab(sub.id);
-                            }}
-                            className={`group/sub flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-all duration-150 ease-out cursor-pointer text-left ${
-                              isSubActive
-                                ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 font-semibold shadow-2xs border border-emerald-500/20'
-                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-slate-800/60 hover:translate-x-1'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <SubIcon className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
-                                isSubActive
-                                  ? 'text-emerald-600 dark:text-emerald-400 scale-110'
-                                  : 'text-slate-400 dark:text-slate-500 group-hover/sub:text-emerald-500 group-hover/sub:scale-110'
-                              }`} />
-                              <span className="truncate">{sub.label}</span>
-                            </div>
-
-                            {isSubActive && (
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
                 </div>
               );
             })}
@@ -572,6 +439,22 @@ export const Sidebar: React.FC = () => {
                 Tools & Scenarios
               </div>
             )}
+
+            {/* Guided Setup Wizard */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileSidebarOpen(false);
+                setIsOnboardingWizardOpen(true);
+              }}
+              title={isSidebarCollapsed ? 'Guided Setup Wizard & Tax Optimizer' : undefined}
+              className={`group flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/50 border border-emerald-200/70 dark:border-emerald-800/50 hover:translate-x-1 transition-all duration-150 ease-out cursor-pointer ${
+                isSidebarCollapsed ? 'justify-center px-0' : ''
+              }`}
+            >
+              <Wand2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 group-hover:scale-110 transition-transform duration-150 shrink-0" />
+              {!isSidebarCollapsed && <span>Guided Setup Wizard</span>}
+            </button>
 
             {/* Compare Ages */}
             <button
@@ -746,7 +629,10 @@ export const Sidebar: React.FC = () => {
             {/* Clean Canvas / Clear All Data */}
             <button
               type="button"
-              onClick={resetToBlankCanvas}
+              onClick={() => {
+                setIsMobileSidebarOpen(false);
+                setIsCleanCanvasConfirmModalOpen(true);
+              }}
               title={isSidebarCollapsed ? 'Clean Canvas / Reset to $0' : undefined}
               className={`group flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50/80 dark:hover:bg-rose-950/40 hover:translate-x-1 transition-all duration-150 ease-out cursor-pointer ${
                 isSidebarCollapsed ? 'justify-center px-0' : ''
@@ -829,20 +715,20 @@ export const Sidebar: React.FC = () => {
             </button>
           </div>
 
-          {/* User Account / Planner Profile Card (Bottom Left Corner) */}
+          {/* User Account / Planner Profile Card — Clickable entry point to Profile & Plan Inputs */}
           <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800">
             {userName ? (
               <button
                 type="button"
-                onClick={() => {
-                  setActiveView('inputs');
-                  setActiveInputTab('personal');
-                }}
-                className={`group/user flex items-center gap-2.5 p-2 rounded-xl bg-white dark:bg-slate-800/80 hover:bg-emerald-50/70 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 hover:border-emerald-500/40 dark:hover:border-emerald-500/40 transition-all duration-200 cursor-pointer shadow-2xs w-full text-left ${
-                  isSidebarCollapsed ? 'justify-center p-1.5' : ''
-                }`}
-                title={`${userName} (Primary Planner) — Click to view profile`}
-                aria-label={`Logged in as ${userName}. Click to manage profile.`}
+                onClick={() => setActiveView('inputs')}
+                aria-current={activeView === 'inputs' ? 'page' : undefined}
+                className={`group/user flex items-center gap-2.5 p-2 rounded-xl transition-all duration-200 cursor-pointer shadow-2xs w-full text-left border ${
+                  activeView === 'inputs'
+                    ? 'bg-emerald-50/80 dark:bg-emerald-500/15 border-emerald-500/50 dark:border-emerald-500/40 ring-1 ring-emerald-500/20'
+                    : 'bg-white dark:bg-slate-800/80 hover:bg-emerald-50/70 dark:hover:bg-slate-800 border-slate-200/80 dark:border-slate-700/80 hover:border-emerald-500/40 dark:hover:border-emerald-500/40'
+                } ${isSidebarCollapsed ? 'justify-center p-1.5' : ''}`}
+                title={`${userName} (Primary Planner) — Click to open Profile & Plan Inputs`}
+                aria-label={`Logged in as ${userName}. Click to open Profile & Plan Inputs.`}
               >
                 {/* Avatar with Initials and Active Online Dot */}
                 <div className="relative shrink-0">
@@ -885,15 +771,15 @@ export const Sidebar: React.FC = () => {
             ) : (
               <button
                 type="button"
-                onClick={() => {
-                  setActiveView('inputs');
-                  setActiveInputTab('personal');
-                }}
-                className={`group/user flex items-center gap-2.5 p-2 rounded-xl bg-slate-100/70 dark:bg-slate-800/40 hover:bg-emerald-50/70 dark:hover:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-700 hover:border-emerald-400 transition-all duration-200 cursor-pointer w-full text-left ${
-                  isSidebarCollapsed ? 'justify-center p-1.5' : ''
-                }`}
-                title="Guest Session — Click to personalize your name and plan"
-                aria-label="Guest session. Click to enter your name."
+                onClick={() => setActiveView('inputs')}
+                aria-current={activeView === 'inputs' ? 'page' : undefined}
+                className={`group/user flex items-center gap-2.5 p-2 rounded-xl transition-all duration-200 cursor-pointer w-full text-left border ${
+                  activeView === 'inputs'
+                    ? 'bg-emerald-50/80 dark:bg-emerald-500/15 border-emerald-500/50 dark:border-emerald-500/40 ring-1 ring-emerald-500/20'
+                    : 'bg-slate-100/70 dark:bg-slate-800/40 hover:bg-emerald-50/70 dark:hover:bg-slate-800 border-dashed border-slate-300 dark:border-slate-700 hover:border-emerald-400'
+                } ${isSidebarCollapsed ? 'justify-center p-1.5' : ''}`}
+                title="Guest Session — Click to open Profile & Plan Inputs"
+                aria-label="Guest session. Click to open Profile & Plan Inputs."
               >
                 <div className="relative shrink-0">
                   <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-slate-500 dark:text-slate-300 group-hover/user:text-emerald-600 transition-colors">

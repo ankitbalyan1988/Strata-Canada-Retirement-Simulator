@@ -15,8 +15,9 @@ import { InputTabProps, formatCur, useInputTabDispatch } from './inputTabHelpers
  * without forcing the individual account input cards to re-render on unrelated fields.
  */
 const AccountsCashFlowStressTestBridge: React.FC<InputTabProps> = React.memo(
-  ({ externalInputs, externalOnChange }) => {
-    const setActiveTab = useSimulationStore((state) => state.setActiveInputTab);
+  ({ externalInputs, externalOnChange, onNavigateTab }) => {
+    const storeSetActiveTab = useSimulationStore((state) => state.setActiveInputTab);
+    const setActiveTab = onNavigateTab ?? storeSetActiveTab;
     const storeInputs = useSimulationStore((state) => (externalInputs ? null : state.inputs));
     const { dispatchInputsChange } = useInputTabDispatch(externalOnChange);
 
@@ -49,7 +50,7 @@ const AccountsCashFlowStressTestBridge: React.FC<InputTabProps> = React.memo(
 
 AccountsCashFlowStressTestBridge.displayName = 'AccountsCashFlowStressTestBridge';
 
-export const PrimaryAccountsTab: React.FC<InputTabProps> = React.memo(({ externalInputs, externalOnChange }) => {
+export const PrimaryAccountsTab: React.FC<InputTabProps> = React.memo(({ externalInputs, externalOnChange, onNavigateTab }) => {
   const {
     dispatchInputsChange,
     updateField,
@@ -125,6 +126,7 @@ export const PrimaryAccountsTab: React.FC<InputTabProps> = React.memo(({ externa
       <AccountsCashFlowStressTestBridge
         externalInputs={externalInputs}
         externalOnChange={externalOnChange}
+        onNavigateTab={onNavigateTab}
       />
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">

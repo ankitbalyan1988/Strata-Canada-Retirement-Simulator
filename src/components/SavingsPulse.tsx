@@ -74,7 +74,8 @@ export const SavingsPulse: React.FC<SavingsPulseProps> = (props) => {
 
   const provName = DEFAULT_TAX_YEAR_CONFIG.provincial[inputs.province]?.name || 'Ontario';
   const rrspCapStr = `$${DEFAULT_TAX_YEAR_CONFIG.registeredCaps.rrspMaxRoomBase.toLocaleString()}`;
-  const inflationPct = ((inputs.inflationRate ?? 0.022) * 100).toFixed(1);
+  const rawInflation = inputs.inflationRate ?? 2.1;
+  const inflationPct = (rawInflation > 1 ? rawInflation : rawInflation * 100).toFixed(1);
 
   const statusConfig = {
     surplus: {

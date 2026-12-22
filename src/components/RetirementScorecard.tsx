@@ -131,7 +131,8 @@ const RetirementScorecardComponent: React.FC<RetirementScorecardProps> = (props)
   const provName = provSchedule.name;
   const provMinRate = Math.round((provSchedule.brackets[0]?.rate || 0.0505) * 10000) / 100;
   const provMaxRate = Math.round((provSchedule.brackets[provSchedule.brackets.length - 1]?.rate || 0.1316) * 10000) / 100;
-  const inflationPct = ((inputs.inflationRate ?? 0.022) * 100).toFixed(1);
+  const rawInflation = inputs.inflationRate ?? 2.1;
+  const inflationPct = (rawInflation > 1 ? rawInflation : rawInflation * 100).toFixed(1);
   const drawdownLabel = inputs.drawdownStrategy.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
   const registeredTotal = rrspBal + tfsaBal + fhsaBal + spouseRrspBal + spouseTfsaBal + spouseFhsaBal;
   const taxableTotal = nonRegBal + spouseNonRegBal;

@@ -26,7 +26,8 @@ import {
   Keyboard,
   Target,
   Sparkles,
-  Wallet
+  Wallet,
+  Wand2
 } from 'lucide-react';
 import { useSimulationStore, AppView, DashboardTab } from '../store/useSimulationStore';
 import { isMacPlatform } from '../utils/keyboardShortcuts';
@@ -61,10 +62,11 @@ export const CommandPaletteModal: React.FC = () => {
   const setIsCompareModalOpen = useSimulationStore((state) => state.setIsCompareModalOpen);
   const setIsSnapshotCompareModalOpen = useSimulationStore((state) => state.setIsSnapshotCompareModalOpen);
   const setIsAIPersonaModalOpen = useSimulationStore((state) => state.setIsAIPersonaModalOpen);
+  const setIsOnboardingWizardOpen = useSimulationStore((state) => state.setIsOnboardingWizardOpen);
   const isFocusMode = useSimulationStore((state) => state.isFocusMode);
   const toggleFocusMode = useSimulationStore((state) => state.toggleFocusMode);
   const exportPdf = useSimulationStore((state) => state.exportPdf);
-  const resetToBlankCanvas = useSimulationStore((state) => state.resetToBlankCanvas);
+  const setIsCleanCanvasConfirmModalOpen = useSimulationStore((state) => state.setIsCleanCanvasConfirmModalOpen);
   const inputs = useSimulationStore((state) => state.inputs);
   const summary = useSimulationStore((state) => state.summary);
   const yearlyResults = useSimulationStore((state) => state.yearlyResults);
@@ -276,6 +278,21 @@ export const CommandPaletteModal: React.FC = () => {
 
       // 3. Tools, Analysis & Guides
       {
+        id: 'tool_guided_wizard',
+        title: 'Guided Setup Wizard & Tax Optimizer',
+        subtitle: 'Full-screen step-by-step walkthrough for all household inputs + RRSP Meltdown & OAS Optimizer',
+        category: 'Tools & Guides',
+        icon: Wand2,
+        iconBg: 'bg-emerald-50 dark:bg-emerald-950/60',
+        iconColor: 'text-emerald-600 dark:text-emerald-400',
+        shortcutMac: '',
+        shortcutWin: '',
+        keywords: ['wizard', 'onboarding', 'setup', 'guided', 'meltdown', 'oas', 'optimizer', 'walkthrough', 'update'],
+        action: () => {
+          setIsOnboardingWizardOpen(true);
+        }
+      },
+      {
         id: 'tool_history',
         title: 'Plan Version History',
         subtitle: 'Side-drawer displaying saved simulation snapshots and time points',
@@ -461,9 +478,7 @@ export const CommandPaletteModal: React.FC = () => {
         shortcutWin: 'Ctrl+Shift+Del',
         keywords: ['reset', 'clear', 'wipe', 'delete', 'clean', 'zero'],
         action: () => {
-          if (window.confirm('Reset all entered data and return to blank canvas ($0)?')) {
-            resetToBlankCanvas();
-          }
+          setIsCleanCanvasConfirmModalOpen(true);
         }
       }
     ];
@@ -479,10 +494,11 @@ export const CommandPaletteModal: React.FC = () => {
     setIsCompareModalOpen,
     setIsSnapshotCompareModalOpen,
     setIsAIPersonaModalOpen,
+    setIsOnboardingWizardOpen,
     isFocusMode,
     toggleFocusMode,
     exportPdf,
-    resetToBlankCanvas,
+    setIsCleanCanvasConfirmModalOpen,
     inputs,
     summary,
     yearlyResults,

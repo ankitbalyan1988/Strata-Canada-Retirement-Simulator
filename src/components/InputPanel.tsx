@@ -9,7 +9,8 @@ import {
   Loader2,
   ArrowLeft,
   ArrowRight,
-  LayoutDashboard
+  LayoutDashboard,
+  Wand2
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { MaritalStatus, RetirementInputs } from '../types/retirement';
@@ -183,6 +184,7 @@ export const InputPanel: React.FC<InputPanelProps> = React.memo((props) => {
   const activeTab = useSimulationStore((state) => state.activeInputTab);
   const setActiveTab = useSimulationStore((state) => state.setActiveInputTab);
   const setActiveView = useSimulationStore((state) => state.setActiveView);
+  const setIsOnboardingWizardOpen = useSimulationStore((state) => state.setIsOnboardingWizardOpen);
   const toggleSectionCollapse = useSimulationStore((state) => state.toggleSectionCollapse);
   const setSectionCollapse = useSimulationStore((state) => state.setSectionCollapse);
   const panelTopRef = useRef<HTMLDivElement>(null);
@@ -436,6 +438,17 @@ export const InputPanel: React.FC<InputPanelProps> = React.memo((props) => {
 
           {/* Auto-Save Status Indicator & Manual Save Button (Isolated so timer/status updates never re-render InputPanel) */}
           <AutoSaveStatusBadge externalInputs={props.inputs} />
+
+          {/* Launch Full-Screen Guided Setup Wizard */}
+          <button
+            type="button"
+            onClick={() => setIsOnboardingWizardOpen(true)}
+            className="text-xs text-emerald-700 dark:text-emerald-300 hover:text-emerald-800 dark:hover:text-emerald-200 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition border border-emerald-200 dark:border-emerald-800/60 font-semibold cursor-pointer"
+            title="Walk through all inputs step-by-step in full-screen Guided Setup Wizard"
+          >
+            <Wand2 className="w-3.5 h-3.5" />
+            <span>Guided Wizard</span>
+          </button>
 
           {/* Collapse / Expand Toggle Button */}
           <button

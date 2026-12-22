@@ -56,7 +56,8 @@ export const HeroRetirementSlider: React.FC<HeroRetirementSliderProps> = (props)
   const maritalStatus = props.inputs?.maritalStatus ?? storeMaritalStatus;
   const spouse = props.inputs?.spouse ?? storeSpouse;
   const targetSpending = props.inputs?.targetRetirementSpendingToday ?? storeTargetSpending;
-  const inflationRate = props.inputs?.inflationRate ?? storeInflationRate ?? 0.022;
+  const inflationRate = props.inputs?.inflationRate ?? storeInflationRate ?? 2.1;
+  const inflationPct = (inflationRate > 1 ? inflationRate : inflationRate * 100).toFixed(1);
   const province = props.inputs?.province ?? storeProvince ?? 'ON';
   const provName = DEFAULT_TAX_YEAR_CONFIG.provincial[province]?.name || 'Ontario';
   const summary = props.summary ?? storeSummary;
@@ -270,7 +271,7 @@ export const HeroRetirementSlider: React.FC<HeroRetirementSliderProps> = (props)
                       { label: 'At Retirement', value: formatMillions(summary.netWorthAtRetirement) },
                       { label: `Peak (Age ${summary.peakNetWorthAge})`, value: formatMillions(summary.peakNetWorth) },
                       { label: 'Compounding Yrs', value: `${yearsToRetire} yrs` },
-                      { label: 'Inflation Rate', value: `${(inflationRate * 100).toFixed(1)}% / yr` }
+                      { label: 'Inflation Rate', value: `${inflationPct}% / yr` }
                     ]}
                     taxAssumptions={[
                       'Each extra year of work adds another year of contributions, tax-deferred compounding, and one fewer year of portfolio withdrawals.',
@@ -303,7 +304,7 @@ export const HeroRetirementSlider: React.FC<HeroRetirementSliderProps> = (props)
                     liveBreakdown={[
                       { label: "Today's $/mo", value: `${formatWholeDollar(targetSpending / 12)}/mo` },
                       { label: 'Indexed Avg', value: `${formatWholeDollar(summary.averageAnnualRetirementSpendNominal / 12)}/mo` },
-                      { label: 'CPI Assumption', value: `${(inflationRate * 100).toFixed(1)}% / yr` },
+                      { label: 'CPI Assumption', value: `${inflationPct}% / yr` },
                       { label: 'Years to Retire', value: `${yearsToRetire} yrs` }
                     ]}
                     taxAssumptions={[

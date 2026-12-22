@@ -27,8 +27,9 @@ import {
   getDobPickerBounds
 } from '../../utils/dateOfBirth';
 
-export const PrimaryProfileTab: React.FC<InputTabProps> = React.memo(({ externalInputs, externalOnChange }) => {
-  const setActiveTab = useSimulationStore((state) => state.setActiveInputTab);
+export const PrimaryProfileTab: React.FC<InputTabProps> = React.memo(({ externalInputs, externalOnChange, onNavigateTab }) => {
+  const storeSetActiveTab = useSimulationStore((state) => state.setActiveInputTab);
+  const setActiveTab = onNavigateTab ?? storeSetActiveTab;
   const {
     dispatchInputsChange,
     updateField,

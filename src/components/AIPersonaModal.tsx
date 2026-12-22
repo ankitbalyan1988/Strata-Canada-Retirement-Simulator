@@ -37,7 +37,7 @@ export const AIPersonaModal: React.FC<AIPersonaModalProps> = (props) => {
   const storeApplyAIPersona = useSimulationStore((state) => state.applyAIPersona);
   const activePresetId = useSimulationStore((state) => state.activePresetId);
   const selectPreset = useSimulationStore((state) => state.selectPreset);
-  const resetToBlankCanvas = useSimulationStore((state) => state.resetToBlankCanvas);
+  const setIsCleanCanvasConfirmModalOpen = useSimulationStore((state) => state.setIsCleanCanvasConfirmModalOpen);
   const currentInputs = useSimulationStore(useShallow((state) => state.inputs));
 
   const isOpen = props.isOpen ?? storeIsOpen;
@@ -53,7 +53,6 @@ export const AIPersonaModal: React.FC<AIPersonaModalProps> = (props) => {
       ? activePresetId 
       : 'canadian_average'
   );
-  const [isConfirmingClear, setIsConfirmingClear] = useState<boolean>(false);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
   // AI Generator State
@@ -109,12 +108,6 @@ export const AIPersonaModal: React.FC<AIPersonaModalProps> = (props) => {
     setSelectedPresetId(preset.id);
     selectPreset(preset);
     setFeedbackNotice(`Loaded "${preset.name}" into simulation!`);
-  };
-
-  const handleClearData = () => {
-    resetToBlankCanvas();
-    setIsConfirmingClear(false);
-    setFeedbackNotice('All simulation accounts wiped to a clean canvas ($0).');
   };
 
   const examplePrompts = [
@@ -248,37 +241,15 @@ export const AIPersonaModal: React.FC<AIPersonaModalProps> = (props) => {
           </div>
 
           {/* Quick Clean Slate Button */}
-          {!isConfirmingClear ? (
-            <button
-              type="button"
-              onClick={() => setIsConfirmingClear(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/60 transition cursor-pointer"
-              title="Clean out all entered data and reset to a blank canvas ($0 balances)"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Clean Out ($0 Canvas)</span>
-            </button>
-          ) : (
-            <div className="flex items-center gap-1.5 bg-rose-50 dark:bg-rose-950/70 p-1 rounded-xl border border-rose-300 dark:border-rose-800 text-xs">
-              <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-300 px-2">
-                Wipe to $0?
-              </span>
-              <button
-                type="button"
-                onClick={handleClearData}
-                className="px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white transition cursor-pointer"
-              >
-                Yes, Reset
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsConfirmingClear(false)}
-                className="px-2 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 transition cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => setIsCleanCanvasConfirmModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/60 transition cursor-pointer"
+            title="Clean out all entered data and relaunch the Guided Setup Wizard on a blank canvas ($0)"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Clean Out ($0 Canvas)</span>
+          </button>
         </div>
 
         {/* Global Feedback Notice Banner */}

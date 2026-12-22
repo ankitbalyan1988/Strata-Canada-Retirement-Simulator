@@ -185,14 +185,13 @@ export const Header: React.FC = () => {
   const isCalculating = useSimulationStore((state) => state.isCalculating);
   const activeView = useSimulationStore((state) => state.activeView);
   const setActiveView = useSimulationStore((state) => state.setActiveView);
-  const resetToBlankCanvas = useSimulationStore((state) => state.resetToBlankCanvas);
+  const setIsCleanCanvasConfirmModalOpen = useSimulationStore((state) => state.setIsCleanCanvasConfirmModalOpen);
   const toggleMobileSidebar = useSimulationStore((state) => state.toggleMobileSidebar);
   const toggleCollapseAll = useSimulationStore((state) => state.toggleCollapseAll);
   const hasMultipleScenarios = useSimulationStore((state) => state.history.length > 1);
   const exportPdf = useSimulationStore((state) => state.exportPdf);
   const isExportingPdf = useSimulationStore((state) => state.isExportingPdf);
 
-  const [isConfirmingClear, setIsConfirmingClear] = useState<boolean>(false);
   const [isExportingMasterExcel, setIsExportingMasterExcel] = useState<boolean>(false);
   const setIsCommandPaletteOpen = useSimulationStore((state) => state.setIsCommandPaletteOpen);
   const isFocusMode = useSimulationStore((state) => state.isFocusMode);
@@ -416,41 +415,16 @@ export const Header: React.FC = () => {
               )}
             </button>
 
-            {/* Clean Canvas ($0) Button */}
-            {!isConfirmingClear ? (
-              <button
-                type="button"
-                onClick={() => setIsConfirmingClear(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/60 transition cursor-pointer shadow-2xs"
-                title="Clear all entered data and return to blank canvas ($0)"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Clean Canvas ($0)</span>
-              </button>
-            ) : (
-              <div className="flex items-center gap-1.5 bg-rose-50 dark:bg-rose-950/70 p-1 rounded-xl border border-rose-300 dark:border-rose-800 text-xs">
-                <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-300 px-1.5">
-                  Wipe to $0?
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetToBlankCanvas();
-                    setIsConfirmingClear(false);
-                  }}
-                  className="px-2 py-0.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white transition cursor-pointer"
-                >
-                  Reset
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsConfirmingClear(false)}
-                  className="px-1.5 py-0.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-              </div>
-            )}
+            {/* Clean Canvas ($0) Button — Opens Explicit Confirmation Modal */}
+            <button
+              type="button"
+              onClick={() => setIsCleanCanvasConfirmModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/60 transition cursor-pointer shadow-2xs"
+              title="Erase all current data and relaunch the Guided Setup Wizard on a fresh $0 canvas"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Clean Canvas ($0)</span>
+            </button>
 
             {/* Expand/Collapse All Sections Toggle */}
             <button

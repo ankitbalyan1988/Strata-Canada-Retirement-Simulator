@@ -20,8 +20,9 @@ import { TaxRuleTooltip } from '../TaxRuleTooltip';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { InputTabProps, useInputTabDispatch } from './inputTabHelpers';
 
-export const RealEstateTab: React.FC<InputTabProps> = React.memo(({ externalInputs, externalOnChange }) => {
-  const setActiveTab = useSimulationStore((state) => state.setActiveInputTab);
+export const RealEstateTab: React.FC<InputTabProps> = React.memo(({ externalInputs, externalOnChange, onNavigateTab }) => {
+  const storeSetActiveTab = useSimulationStore((state) => state.setActiveInputTab);
+  const setActiveTab = onNavigateTab ?? storeSetActiveTab;
   const { updateField, updateRealEstate, updateRealEstateField } = useInputTabDispatch(externalOnChange);
 
   const storeSlice = useSimulationStore(

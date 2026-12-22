@@ -76,6 +76,7 @@ interface MilestoneTableRowProps {
   measureElement: (node: Element | null) => void;
   onCellClick: (metricName: string, value: number, age: number) => void;
   onRowAiClick: (age: number) => void;
+  onInspectYear: (age: number) => void;
 }
 
 const MilestoneTableRow: React.FC<MilestoneTableRowProps> = React.memo(({
@@ -88,7 +89,8 @@ const MilestoneTableRow: React.FC<MilestoneTableRowProps> = React.memo(({
   taxRateMode,
   measureElement,
   onCellClick,
-  onRowAiClick
+  onRowAiClick,
+  onInspectYear
 }) => {
   const isRetirementMilestone = row.age === retirementAge;
   const isRrifMandatory = row.age === 71 || row.age === 72;
@@ -139,12 +141,17 @@ const MilestoneTableRow: React.FC<MilestoneTableRowProps> = React.memo(({
       {/* Age & Milestone Phase Badges */}
       <td className="py-2.5 px-3 whitespace-nowrap font-sans">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="font-bold text-slate-900 dark:text-slate-100 font-mono text-xs">
+          <button
+            type="button"
+            onClick={() => onInspectYear(row.age)}
+            title={`Open Year Tax & Cash-Flow Inspector for Age ${row.age}`}
+            className="font-bold text-slate-900 dark:text-slate-100 hover:text-emerald-700 dark:hover:text-emerald-400 hover:underline font-mono text-xs cursor-pointer transition-colors text-left"
+          >
             Age {row.age}
             {row.isCouple && row.spouseAge !== undefined && (
               <span className="text-[10px] text-slate-500 dark:text-slate-400 font-normal"> (Sp {row.spouseAge})</span>
             )}
-          </span>
+          </button>
 
           {/* Primary Work/Retire Badge */}
           {isRetirementMilestone && (
@@ -755,6 +762,7 @@ const MilestoneTableComponent: React.FC<MilestoneTableProps> = (props) => {
   const storeIsRecalculatingLedger = useSimulationStore((state) => state.isRecalculatingLedger);
   const isTableCollapsed = useSimulationStore((state) => Boolean(state.collapsedSections.ledger));
   const toggleSectionCollapse = useSimulationStore((state) => state.toggleSectionCollapse);
+  const openYearInspector = useSimulationStore((state) => state.openYearInspector);
 
   const yearlyResults = props.yearlyResults ?? storeYearlyResults;
   const retirementAge = props.retirementAge ?? storeRetirementAge;
@@ -2080,6 +2088,7 @@ const MilestoneTableComponent: React.FC<MilestoneTableProps> = (props) => {
                   measureElement={rowVirtualizer.measureElement}
                   onCellClick={handleCellClick}
                   onRowAiClick={handleRowAiClick}
+                  onInspectYear={openYearInspector}
                 />
               );
             })}

@@ -35,6 +35,35 @@ import { normalizeDobFields } from '../utils/dateOfBirth';
 export type AppView = 'dashboard' | 'inputs' | 'estate' | 'expat';
 export type DashboardTab = 'dashboard' | 'ledger' | 'cashflows' | 'accounts' | 'readiness' | 'stresstest' | 'whatif';
 
+export const ONBOARDING_COMPLETED_STORAGE_KEY = 'strata_onboarding_completed_v1';
+
+export function hasCompletedOnboarding(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    return window.localStorage.getItem(ONBOARDING_COMPLETED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function markOnboardingCompleted(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(ONBOARDING_COMPLETED_STORAGE_KEY, 'true');
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+export function resetOnboardingCompleted(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(ONBOARDING_COMPLETED_STORAGE_KEY);
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
 /**
  * Single source of truth mapping every view & dashboard tab to the exact collapsible section keys rendered on that page.
  * Used by both the Header "Collapse All / Expand All" toggle and store.toggleCollapseAll().
@@ -166,7 +195,9 @@ export interface SimulationState {
 
   // UI & Modals
   theme: 'light' | 'dark';
-  activeChartTab: 'networth' | 'cashflow' | 'taxbracket';
+  activeChartTab: 'networth' | 'cashflow' | 'taxbracket' | 'inspector';
+  dashboardViewMode: 'executive' | 'detailed';
+  inspectorAge: number | null;
   isExportingPdf: boolean;
   pdfThemeId: PdfThemeId;
   pdfPreview: PdfPreviewData | null;
@@ -183,6 +214,8 @@ export interface SimulationState {
   isSnapshotCompareModalOpen: boolean;
   selectedCompareSnapshotIds: string[];
   isAIPersonaModalOpen: boolean;
+  isOnboardingWizardOpen: boolean;
+  isCleanCanvasConfirmModalOpen: boolean;
   isWealthGuideModalOpen: boolean;
   isHelpGuideModalOpen: boolean;
   isCommandPaletteOpen: boolean;
@@ -233,12 +266,17 @@ export interface SimulationState {
   setIsWhatIfActive: (active: boolean | ((prev: boolean) => boolean)) => void;
   setWhatIfSettings: (settings: Partial<WhatIfSettings> | ((prev: WhatIfSettings) => WhatIfSettings)) => void;
   resetWhatIfSettings: () => void;
-  setActiveChartTab: (tab: 'networth' | 'cashflow' | 'taxbracket') => void;
+  setActiveChartTab: (tab: 'networth' | 'cashflow' | 'taxbracket' | 'inspector') => void;
+  setDashboardViewMode: (mode: 'executive' | 'detailed') => void;
+  openYearInspector: (age?: number) => void;
+  closeYearInspector: () => void;
   setIsCompareModalOpen: (open: boolean) => void;
   setIsSnapshotCompareModalOpen: (open: boolean) => void;
   setSelectedCompareSnapshotIds: (ids: string[]) => void;
   openSnapshotCompare: (snapshotIds?: string[]) => void;
   setIsAIPersonaModalOpen: (open: boolean) => void;
+  setIsOnboardingWizardOpen: (open: boolean) => void;
+  setIsCleanCanvasConfirmModalOpen: (open: boolean) => void;
   setIsWealthGuideModalOpen: (open: boolean) => void;
   setIsHelpGuideModalOpen: (open: boolean) => void;
   setIsCommandPaletteOpen: (open: boolean) => void;
@@ -625,6 +663,8 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
 
   theme: getInitialTheme(),
   activeChartTab: 'networth',
+  dashboardViewMode: 'executive',
+  inspectorAge: null,
   isExportingPdf: false,
   pdfThemeId: getStoredPdfThemeId(),
   pdfPreview: null,
@@ -635,6 +675,8 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
   isSnapshotCompareModalOpen: false,
   selectedCompareSnapshotIds: [],
   isAIPersonaModalOpen: false,
+  isOnboardingWizardOpen: !hasCompletedOnboarding(),
+  isCleanCanvasConfirmModalOpen: false,
   isWealthGuideModalOpen: false,
   isHelpGuideModalOpen: false,
   isCommandPaletteOpen: false,
@@ -814,13 +856,14 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
   },
 
   resetToBlankCanvas: () => {
-    // 1. Wipe simulation snapshots history and autosaved plan draft from persistent storage
+    // 1. Wipe simulation snapshots history, autosaved plan draft, and onboarding completion flag from persistent storage
     if (typeof window !== 'undefined') {
       try {
         localStorage.removeItem('strata_simulation_history');
         localStorage.removeItem(AUTOSAVE_PLAN_STORAGE_KEY);
       } catch (_) {}
     }
+    resetOnboardingCompleted();
 
     // 2. Compute pristine blank outputs
     const normalizedBlank = normalizeDobFields(BLANK_CANVAS_INPUTS);
@@ -849,7 +892,17 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
       yearlyResults: blankSim.yearlyResults,
       pulse: blankPulse,
       isRecalculatingLedger: false,
-      isCalculating: false
+      isCalculating: false,
+      isOnboardingWizardOpen: true,
+      isCleanCanvasConfirmModalOpen: false,
+      isMobileSidebarOpen: false,
+      isAIPersonaModalOpen: false,
+      isCommandPaletteOpen: false,
+      isCompareModalOpen: false,
+      isSnapshotCompareModalOpen: false,
+      isHistoryPanelOpen: false,
+      isWealthGuideModalOpen: false,
+      isHelpGuideModalOpen: false
     });
   },
 
@@ -1013,6 +1066,24 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
     set({ activeChartTab: tab });
   },
 
+  setDashboardViewMode: (mode) => {
+    set({ dashboardViewMode: mode });
+  },
+
+  openYearInspector: (age) => {
+    set((state) => {
+      if (age !== undefined) {
+        return { inspectorAge: age };
+      }
+      const fallback = state.inputs.retirementAge || state.yearlyResults[0]?.age || state.inputs.currentAge;
+      return { inspectorAge: fallback };
+    });
+  },
+
+  closeYearInspector: () => {
+    set({ inspectorAge: null });
+  },
+
   setIsCompareModalOpen: (open) => {
     set({ isCompareModalOpen: open });
   },
@@ -1034,6 +1105,14 @@ export const useSimulationStore = create<SimulationState>((set, get) => ({
 
   setIsAIPersonaModalOpen: (open) => {
     set({ isAIPersonaModalOpen: open });
+  },
+
+  setIsOnboardingWizardOpen: (open) => {
+    set({ isOnboardingWizardOpen: open });
+  },
+
+  setIsCleanCanvasConfirmModalOpen: (open) => {
+    set({ isCleanCanvasConfirmModalOpen: open });
   },
 
   setIsWealthGuideModalOpen: (open) => {

@@ -52,6 +52,7 @@ interface CashFlowLedgerRowProps {
   isHighlighted: boolean;
   onMouseEnterAge: (age: number) => void;
   onMouseLeave: () => void;
+  onInspectYear: (age: number) => void;
 }
 
 const CashFlowLedgerRow: React.FC<CashFlowLedgerRowProps> = React.memo(({
@@ -60,7 +61,8 @@ const CashFlowLedgerRow: React.FC<CashFlowLedgerRowProps> = React.memo(({
   isRetirementRow,
   isHighlighted,
   onMouseEnterAge,
-  onMouseLeave
+  onMouseLeave,
+  onInspectYear
 }) => {
   const earnedIncome = yr.employmentIncome || 0;
   const pensions = (yr.cppIncome || 0) + (yr.oasNetIncome || 0);
@@ -108,7 +110,9 @@ const CashFlowLedgerRow: React.FC<CashFlowLedgerRowProps> = React.memo(({
     <tr
       onMouseEnter={() => onMouseEnterAge(yr.age)}
       onMouseLeave={onMouseLeave}
-      className={`transition-colors ${
+      onClick={() => onInspectYear(yr.age)}
+      title={`Click to inspect Age ${yr.age} tax brackets & cash-flow waterfall`}
+      className={`transition-colors cursor-pointer ${
         isRetirementRow
           ? 'bg-amber-50/70 dark:bg-amber-950/35 border-y-2 border-amber-300/80 dark:border-amber-600/60 font-medium'
           : hasUnfundedShortfall
@@ -400,6 +404,7 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
   const setActiveInputTab = useSimulationStore((state) => state.setActiveInputTab);
   const isCollapsed = useSimulationStore((state) => Boolean(state.collapsedSections.cashFlowLedger));
   const toggleSectionCollapse = useSimulationStore((state) => state.toggleSectionCollapse);
+  const openYearInspector = useSimulationStore((state) => state.openYearInspector);
 
   const yearlyResults = propYearlyResults ?? storeYearlyResults;
   const retirementAge = propInputs?.retirementAge ?? storeRetirementAge;
@@ -1044,6 +1049,7 @@ export const CashFlowLedgerTable: React.FC<CashFlowLedgerTableProps> = React.mem
                   isHighlighted={highlightedAge === yr.age}
                   onMouseEnterAge={handleRowMouseEnter}
                   onMouseLeave={handleRowMouseLeave}
+                  onInspectYear={openYearInspector}
                 />
               ))
             )}

@@ -48,6 +48,12 @@ const ScenarioComparisonModal = lazyWithRetry(() =>
 const AIPersonaModal = lazyWithRetry(() =>
   import('./components/AIPersonaModal').then((m) => ({ default: m.AIPersonaModal }))
 );
+const GuidedOnboardingWizard = lazyWithRetry(() =>
+  import('./components/GuidedOnboardingWizard').then((m) => ({ default: m.GuidedOnboardingWizard }))
+);
+const CleanCanvasConfirmModal = lazyWithRetry(() =>
+  import('./components/CleanCanvasConfirmModal').then((m) => ({ default: m.CleanCanvasConfirmModal }))
+);
 const SnapshotComparisonModal = lazyWithRetry(() =>
   import('./components/SnapshotComparisonModal').then((m) => ({ default: m.SnapshotComparisonModal }))
 );
@@ -68,6 +74,9 @@ const PdfPreviewModal = lazyWithRetry(() =>
 );
 const ExportPasswordModal = lazyWithRetry(() =>
   import('./components/ExportPasswordModal').then((m) => ({ default: m.ExportPasswordModal }))
+);
+const YearInspectorDrawer = lazyWithRetry(() =>
+  import('./components/YearTaxCashflowInspector').then((m) => ({ default: m.YearInspectorDrawer }))
 );
 const RetirementAccountsTabContent = lazyWithRetry(() =>
   import('./components/Tabs/RetirementAccountsTabContent').then((m) => ({
@@ -140,12 +149,15 @@ export default function App() {
   const isCompareModalOpen = useSimulationStore((state) => state.isCompareModalOpen);
   const isSnapshotCompareModalOpen = useSimulationStore((state) => state.isSnapshotCompareModalOpen);
   const isAIPersonaModalOpen = useSimulationStore((state) => state.isAIPersonaModalOpen);
+  const isOnboardingWizardOpen = useSimulationStore((state) => state.isOnboardingWizardOpen);
+  const isCleanCanvasConfirmModalOpen = useSimulationStore((state) => state.isCleanCanvasConfirmModalOpen);
   const setIsAIPersonaModalOpen = useSimulationStore((state) => state.setIsAIPersonaModalOpen);
   const isWealthGuideModalOpen = useSimulationStore((state) => state.isWealthGuideModalOpen);
   const isHelpGuideModalOpen = useSimulationStore((state) => state.isHelpGuideModalOpen);
   const isHistoryPanelOpen = useSimulationStore((state) => state.isHistoryPanelOpen);
   const isPdfPreviewOpen = useSimulationStore((state) => Boolean(state.pdfPreview));
   const hasExportPasswordPrompt = useSimulationStore((state) => Boolean(state.exportPasswordPrompt));
+  const isYearInspectorOpen = useSimulationStore((state) => state.inspectorAge !== null);
   const theme = useSimulationStore((state) => state.theme);
   const toggleTheme = useSimulationStore((state) => state.toggleTheme);
   const resetToBlankCanvas = useSimulationStore((state) => state.resetToBlankCanvas);
@@ -322,6 +334,16 @@ export default function App() {
           {isAIPersonaModalOpen && <AIPersonaModal />}
         </Suspense>
 
+        {/* First-Visit Guided Onboarding & RRSP Meltdown Optimizer Wizard (Lazy Loaded) */}
+        <Suspense fallback={null}>
+          {isOnboardingWizardOpen && <GuidedOnboardingWizard />}
+        </Suspense>
+
+        {/* Clean Canvas ($0) Explicit Confirmation Modal (Lazy Loaded) */}
+        <Suspense fallback={null}>
+          {isCleanCanvasConfirmModalOpen && <CleanCanvasConfirmModal />}
+        </Suspense>
+
         {/* Canadian Retirement Rules & Wealth Guide Modal (Lazy Loaded) */}
         <Suspense fallback={null}>
           {isWealthGuideModalOpen && <CanadianWealthGuideModal />}
@@ -340,6 +362,11 @@ export default function App() {
         {/* Simulation Version History Side-Panel Drawer (Lazy Loaded) */}
         <Suspense fallback={null}>
           {isHistoryPanelOpen && <SimulationHistoryPanel />}
+        </Suspense>
+
+        {/* Global Interactive Year Tax & Cash-Flow Inspector Drawer (Lazy Loaded) */}
+        <Suspense fallback={null}>
+          {isYearInspectorOpen && <YearInspectorDrawer />}
         </Suspense>
 
         {/* Browser-Based Executive PDF Previewer Modal (Lazy Loaded) */}

@@ -13,13 +13,14 @@ import {
   DEFAULT_ACCOUNT_RETURNS
 } from '../../utils/presets';
 import { DEFAULT_EXPAT_INPUTS } from '../../utils/expatCountries';
-import { useSimulationStore } from '../../store/useSimulationStore';
+import { useSimulationStore, InputTab } from '../../store/useSimulationStore';
 
 export const EMPTY_DEBTS: DebtItem[] = [];
 
 export interface InputTabProps {
   externalInputs?: RetirementInputs;
   externalOnChange?: React.Dispatch<React.SetStateAction<RetirementInputs>> | ((inputs: RetirementInputs) => void);
+  onNavigateTab?: (tab: InputTab) => void;
 }
 
 export const formatCur = (val: number) => `$${Math.round(val).toLocaleString()}`;
