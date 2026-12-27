@@ -5,7 +5,6 @@ import { RetirementMilestoneTimeline } from '../RetirementMilestoneTimeline';
 import { RetirementScorecard } from '../RetirementScorecard';
 import { SavingsRateIndicator } from '../SavingsRateIndicator';
 import { ModuleLoadingFallback } from '../ModuleLoadingFallback';
-import { HeroRetirementSlider } from '../HeroRetirementSlider';
 import { SavingsPulse } from '../SavingsPulse';
 import { NetWorthChart } from '../Charts/NetWorthChart';
 import { IncomeStreamChart } from '../Charts/IncomeStreamChart';
@@ -43,20 +42,17 @@ export const MainDashboardTabContent: React.FC = () => {
   const openYearInspector = useSimulationStore((state) => state.openYearInspector);
 
   const [netWorthView, setNetWorthView] = useState<'accounts' | 'balanceSheet'>('accounts');
-  const [isRoadmapExpanded, setIsRoadmapExpanded] = useState<boolean>(dashboardViewMode === 'detailed');
   const [isSavingsExpanded, setIsSavingsExpanded] = useState<boolean>(dashboardViewMode === 'detailed');
 
-  // Sync expandable drawers when user switches between Executive and Full Detail mode
+  // Sync expandable drawer when user switches between Executive and Full Detail mode
   useEffect(() => {
-    const expandAll = dashboardViewMode === 'detailed';
-    setIsRoadmapExpanded(expandAll);
-    setIsSavingsExpanded(expandAll);
+    setIsSavingsExpanded(dashboardViewMode === 'detailed');
   }, [dashboardViewMode]);
 
   const isCouple = inputs.maritalStatus === 'married' && Boolean(inputs.spouse);
   const provinceName = PROVINCIAL_BRACKETS[inputs.province]?.name || inputs.province;
 
-  // Compact live summary metrics for expandable section headers
+  // Compact live summary metrics for expandable section header
   const headerMetrics = useMemo(() => {
     const sp = isCouple ? inputs.spouse : undefined;
     const householdIncome = (inputs.currentAnnualIncome || 0) + (sp?.annualIncome || 0);
@@ -179,7 +175,10 @@ export const MainDashboardTabContent: React.FC = () => {
       {/* 1. Primary Executive Anchor: Financial KPI Scorecard */}
       <RetirementScorecard />
 
-      {/* 2. Unified Interactive Analytics Stage (Single focused viewport instead of 4 stacked charts) */}
+      {/* 2. Interactive Retirement Roadmap & Milestones (Positioned directly above the Net Worth chart) */}
+      <RetirementMilestoneTimeline />
+
+      {/* 3. Unified Interactive Analytics Stage */}
       <section
         aria-label="Interactive Plan Analytics"
         className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
@@ -304,96 +303,43 @@ export const MainDashboardTabContent: React.FC = () => {
         </div>
       </section>
 
-      {/* 3. Expandable Executive Detail Sections (Clean summary rows, zero visual clutter by default) */}
-      <div className="flex flex-col gap-3">
-        {/* Expandable Section A: Retirement Roadmap & Timing Simulator */}
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setIsRoadmapExpanded((v) => !v)}
-            aria-expanded={isRoadmapExpanded}
-            className="w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
-          >
-            <div className="min-w-0">
-              <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                Retirement Roadmap &amp; Age Simulator
-              </div>
-              <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums flex items-center gap-2 flex-wrap">
-                <span>Retire {inputs.retirementAge}</span>
-                <span aria-hidden="true">·</span>
-                <span>CPP {inputs.cppStartAge}</span>
-                <span aria-hidden="true">·</span>
-                <span>OAS {inputs.oasStartAge}</span>
-                {summary.coastFireAge && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>Coast FIRE {summary.coastFireAge}</span>
-                  </>
-                )}
-                {summary.mortgagePayoffAge && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>Mortgage-Free {summary.mortgagePayoffAge}</span>
-                  </>
-                )}
-              </div>
+      {/* 4. Expandable Executive Detail Section: Savings Rate & Monthly Goal Pacing */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setIsSavingsExpanded((v) => !v)}
+          aria-expanded={isSavingsExpanded}
+          className="w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
+        >
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-slate-900 dark:text-white">
+              Savings Rate &amp; Monthly Goal Pacing
             </div>
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 shrink-0">
-              <span>{isRoadmapExpanded ? 'Hide' : 'Expand'}</span>
-              {isRoadmapExpanded ? (
-                <ChevronUp className="w-4 h-4" />
-              ) : (
-                <ChevronDown className="w-4 h-4" />
-              )}
-            </span>
-          </button>
+            <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums flex items-center gap-2 flex-wrap">
+              <span>Savings rate {headerMetrics.savingsRatePct.toFixed(1)}%</span>
+              <span aria-hidden="true">·</span>
+              <span>Contributions ${headerMetrics.monthlyContributions.toLocaleString()}/mo</span>
+              <span aria-hidden="true">·</span>
+              <span>Est. Nest Egg {formatCompactCurrency(summary.netWorthAtRetirement)}</span>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 shrink-0">
+            <span>{isSavingsExpanded ? 'Hide' : 'Expand'}</span>
+            {isSavingsExpanded ? (
+              <ChevronUp className="w-4 h-4" />
+            ) : (
+              <ChevronDown className="w-4 h-4" />
+            )}
+          </span>
+        </button>
 
-          {isRoadmapExpanded && (
-            <div className="px-4 sm:px-6 pb-6 pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-6">
-              <RetirementMilestoneTimeline />
-              <HeroRetirementSlider />
-            </div>
-          )}
-        </section>
-
-        {/* Expandable Section B: Savings Rate & Monthly Goal Pacing */}
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setIsSavingsExpanded((v) => !v)}
-            aria-expanded={isSavingsExpanded}
-            className="w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
-          >
-            <div className="min-w-0">
-              <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                Savings Rate &amp; Monthly Goal Pacing
-              </div>
-              <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums flex items-center gap-2 flex-wrap">
-                <span>Savings rate {headerMetrics.savingsRatePct.toFixed(1)}%</span>
-                <span aria-hidden="true">·</span>
-                <span>Contributions ${headerMetrics.monthlyContributions.toLocaleString()}/mo</span>
-                <span aria-hidden="true">·</span>
-                <span>Est. Nest Egg {formatCompactCurrency(summary.netWorthAtRetirement)}</span>
-              </div>
-            </div>
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 shrink-0">
-              <span>{isSavingsExpanded ? 'Hide' : 'Expand'}</span>
-              {isSavingsExpanded ? (
-                <ChevronUp className="w-4 h-4" />
-              ) : (
-                <ChevronDown className="w-4 h-4" />
-              )}
-            </span>
-          </button>
-
-          {isSavingsExpanded && (
-            <div className="px-4 sm:px-6 pb-6 pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-6">
-              <SavingsRateIndicator />
-              <SavingsPulse />
-            </div>
-          )}
-        </section>
-      </div>
+        {isSavingsExpanded && (
+          <div className="px-4 sm:px-6 pb-6 pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-6">
+            <SavingsRateIndicator />
+            <SavingsPulse />
+          </div>
+        )}
+      </section>
     </div>
   );
 };

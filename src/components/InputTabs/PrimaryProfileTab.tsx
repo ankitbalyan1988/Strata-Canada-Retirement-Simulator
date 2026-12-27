@@ -253,6 +253,39 @@ export const PrimaryProfileTab: React.FC<InputTabProps> = React.memo(({ external
               Longevity horizon (Stats Canada average is 82-87; planning for 90-95 protects against outliving assets).
             </span>
           </div>
+
+          <div>
+            <div className="flex justify-between items-center text-xs font-semibold mb-1">
+              <span className="text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                Target Retirement Age:
+                <TaxRuleTooltip ruleId="retirement_age" size="xs" />
+              </span>
+              <span className="text-indigo-600 dark:text-indigo-400 font-mono font-bold">{retirementAge} years old</span>
+            </div>
+            <input
+              type="range" inputMode="none"
+              min={Math.max(45, currentAge + 1)}
+              max={75}
+              step={1}
+              value={retirementAge}
+              onChange={(e) => {
+                const nextAge = Number(e.target.value);
+                dispatchInputsChange((prev) => {
+                  const base = prev ?? getFullInputsSnapshot();
+                  return {
+                    ...base,
+                    retirementAge: nextAge,
+                    lifeExpectancy: Math.max(base.lifeExpectancy, nextAge + 5)
+                  };
+                });
+              }}
+              aria-label="Target Retirement Age"
+              className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-lg cursor-pointer accent-indigo-600 dark:accent-indigo-500"
+            />
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 block">
+              Age when employment income ends and portfolio drawdown begins (CPP available from 60, OAS from 65).
+            </span>
+          </div>
         </div>
 
         <div className="flex flex-col gap-4 bg-slate-50/60 dark:bg-slate-800/50 p-4 rounded-xl border border-slate-200/80 dark:border-slate-700/80">
